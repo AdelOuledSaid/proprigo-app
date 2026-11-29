@@ -181,3 +181,14 @@
 - Les options s'appellent « Options en plus », avec la phrase « Chaque option ajoute du temps au ménage, au même prix de l'heure ».
 - Chaque option affiche « +1 h de ménage, soit +36 € » et la durée totale s'affiche (ex. 4 h = 3 h + 1 h d'options).
 - Case matériel : « on apporte aspirateur et produits » (au lieu de « l'intervenante »).
+
+## v1.14.0 — Synthèse pour le comptable
+
+- Admin › Paiements : nouveau bouton « Synthèse pour le comptable (PDF) ».
+- Une page par mois, à enregistrer en PDF :
+  1. ventes par taux de TVA (HT, TVA collectée, TTC), factures moins avoirs, pour la déclaration de TVA ;
+  2. encaissements par moyen (carte, prélèvement SEPA, virement) et remboursements ;
+  3. créances : relevés entreprises impayés à la fin du mois ;
+  4. charges : frais Stripe estimés, intervenants indépendants payés, pourboires reversés, heures des salariés ;
+  5. liste des fichiers à joindre (factures, paiements, paie) et des pièces à récupérer ailleurs.
+- Réservé au responsable (pas au rôle planning).

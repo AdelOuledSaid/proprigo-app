@@ -3280,6 +3280,127 @@ ${docs.map((d) => `<section class="doc">${d}</section>`).join('\n') || '<p>Aucun
     return { streamed: true };
   });
 
+  // ----- synthèse du mois pour le comptable : ventes par taux de TVA, encaissements, créances, charges -----
+  function comptaSummary(month) {
+    const ymOf = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(iso)).slice(0, 7);
+    const sqlTs = (t) => (t && !t.includes('T') ? t.replace(' ', 'T') + 'Z' : t); // datetime('now') de SQLite → ISO
+    const [y, mo] = month.split('-').map(Number);
+    const endIso = new Date(Date.UTC(y, mo, 1) - 1).toISOString();
+    // 1. ventes : factures moins avoirs, par taux de TVA
+    const byRate = {};
+    let nbF = 0; let nbA = 0;
+    for (const i of invoicesOfMonth(month)) {
+      const sign = i.kind === 'avoir' ? -1 : 1;
+      if (sign > 0) nbF += 1; else nbA += 1;
+      const ht = Math.round(i.amount_cents / (1 + i.tva_rate));
+      const k = String(i.tva_rate);
+      byRate[k] = byRate[k] || { rate: i.tva_rate, ht: 0, tva: 0, ttc: 0, factures: 0, avoirs: 0 };
+      byRate[k].ht += sign * ht; byRate[k].tva += sign * (i.amount_cents - ht); byRate[k].ttc += sign * i.amount_cents;
+      if (sign > 0) byRate[k].factures += 1; else byRate[k].avoirs += 1;
+    }
+    const ventes = Object.values(byRate).sort((a, b) => b.rate - a.rate);
+    const tot = ventes.reduce((t, v) => ({ ht: t.ht + v.ht, tva: t.tva + v.tva, ttc: t.ttc + v.ttc }), { ht: 0, tva: 0, ttc: 0 });
+    // 2. encaissements du mois, par moyen de paiement
+    const mv = movements(month);
+    const cartes = mv.rows.filter((r) => r.type === 'Paiement' && r.card_cents > 0);
+    const bills = db.prepare('SELECT t.*, u.name, u.company FROM transfer_bills t JOIN users u ON u.id = t.client_id').all();
+    const paidHere = bills.filter((b) => b.paid_at && ymOf(sqlTs(b.paid_at)) === month);
+    const sepa = paidHere.filter((b) => b.stripe_pi);
+    const virements = paidHere.filter((b) => !b.stripe_pi);
+    const sumC = (l, f) => l.reduce((t, x) => t + f(x), 0);
+    const encaissements = {
+      carte: sumC(cartes, (r) => r.card_cents), nbCarte: cartes.length,
+      prelevement: sumC(sepa, (b) => b.total_cents), nbPrelevement: sepa.length,
+      virement: sumC(virements, (b) => b.total_cents), nbVirement: virements.length,
+      credit: mv.totals.credit, rembourse: mv.totals.rembourse,
+    };
+    // 3. créances : relevés entreprises émis et pas encore payés à la fin du mois
+    const creances = bills.filter((b) => sqlTs(b.issued_at) <= endIso && (!b.paid_at || sqlTs(b.paid_at) > endIso))
+      .map((b) => ({ ref: b.ref, client: b.company || b.name, montant: b.total_cents, echeance: b.due_date, mois: b.month }));
+    // 4. charges : frais de paiement (estimés), intervenants indépendants payés, pourboires reversés
+    const C = pricing.COSTS;
+    const fraisStripe = Math.round(sumC(cartes, (r) => r.card_cents * C.paiementPct + C.paiementFixe * 100) + sumC(sepa, (b) => b.total_cents * C.paiementPct + C.paiementFixe * 100));
+    const pays = db.prepare("SELECT p.*, u.name, w.statut FROM payouts p JOIN users u ON u.id = p.worker_id LEFT JOIN workers w ON w.user_id = p.worker_id").all()
+      .filter((p) => ymOf(sqlTs(p.paid_at)) === month);
+    const indep = {};
+    for (const p of pays.filter((x) => x.statut !== 'S')) { indep[p.name] = indep[p.name] || { name: p.name, heures: 0, montant: 0, versements: 0 }; indep[p.name].heures += p.hours; indep[p.name].montant += Math.round(p.amount * 100); indep[p.name].versements += 1; }
+    const tipsPaid = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS c, COUNT(*) AS n FROM tips WHERE status = 'paye' AND substr(paid_at, 1, 7) = ?").get(month);
+    const salHours = db.prepare("SELECT COALESCE(SUM(b.hours), 0) AS h, COUNT(DISTINCT b.worker_id) AS n FROM bookings b JOIN workers w ON w.user_id = b.worker_id WHERE w.statut = 'S' AND b.status = 'terminee' AND substr(b.date, 1, 7) = ?").get(month);
+    return { month, franchiseTVA, ventes, totalVentes: tot, nbFactures: nbF, nbAvoirs: nbA, encaissements, creances,
+      charges: { fraisStripe, independants: Object.values(indep).sort((a, b) => b.montant - a.montant), pourboires: tipsPaid.c, nbPourboires: tipsPaid.n,
+        salaries: { heures: Math.round(salHours.h * 100) / 100, nombre: salHours.n } } };
+  }
+  route('GET', '/api/admin/compta', ({ user, query }) => {
+    need(user, 'admin');
+    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    if (!monthOk(query.get('month'))) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
+    return comptaSummary(query.get('month'));
+  });
+  route('GET', '/api/admin/compta/print', ({ user, query, res }) => {
+    need(user, 'admin');
+    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    const month = query.get('month');
+    if (!monthOk(month)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
+    const d = comptaSummary(month);
+    const e = (x) => String(x ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const eu = (c) => `${(c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+    const pct = (r) => (r ? `${Math.round(r * 1000) / 10} %` : 'Sans TVA (293 B)');
+    const L = legalInfo();
+    const label = new Date(`${month}-15T12:00:00Z`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric', timeZone: 'Europe/Paris' });
+    const E = d.encaissements;
+    const encTotal = E.carte + E.prelevement + E.virement - E.rembourse;
+    const indepTot = d.charges.independants.reduce((t, x) => t + x.montant, 0);
+    db_.log(db, `Synthèse comptable de ${month} consultée par ${user.name}.`);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+    res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthèse comptable ${month}</title>
+<style>${INVOICE_CSS} h2{font-size:17px;margin:26px 0 4px}.lead{margin:6px 0 0}</style></head><body>
+<p class="noprint muted">Pour l'envoyer au comptable : Ctrl + P, puis « Enregistrer au format PDF ». Joignez les fichiers listés en bas de page.</p>
+<h1>Synthèse comptable · ${e(label)}</h1>
+<p class="muted">${e(L.raisonSociale || L.nomCommercial || 'Proprigo')}${L.formeJuridique ? ` · ${e(L.formeJuridique)}` : ''}${L.siret ? ` · SIRET ${e(L.siret)}` : ''}${d.franchiseTVA ? ' · franchise en base de TVA' : ''} · édité le ${new Date(now()).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}</p>
+
+<h2>1. Ventes du mois (factures moins avoirs)</h2>
+<p class="lead">${d.nbFactures} facture(s) et ${d.nbAvoirs} avoir(s). La TVA collectée est le montant à reporter sur la déclaration de TVA.</p>
+<table><thead><tr><th>Taux de TVA</th><th class="n">Pièces</th><th class="n">Montant HT</th><th class="n">TVA collectée</th><th class="n">Montant TTC</th></tr></thead><tbody>
+${d.ventes.map((v) => `<tr><td>${pct(v.rate)}</td><td class="n">${v.factures} f. / ${v.avoirs} a.</td><td class="n">${eu(v.ht)}</td><td class="n">${eu(v.tva)}</td><td class="n">${eu(v.ttc)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune facture ce mois-ci.</td></tr>'}
+</tbody><tfoot><tr><td>Total</td><td></td><td class="n">${eu(d.totalVentes.ht)}</td><td class="n">${eu(d.totalVentes.tva)}</td><td class="n">${eu(d.totalVentes.ttc)}</td></tr></tfoot></table>
+
+<h2>2. Encaissements du mois</h2>
+<table><tbody>
+<tr><td>Carte bancaire (Stripe)</td><td class="n">${E.nbCarte} paiement(s)</td><td class="n">${eu(E.carte)}</td></tr>
+<tr><td>Prélèvement SEPA (Stripe), relevés entreprises</td><td class="n">${E.nbPrelevement}</td><td class="n">${eu(E.prelevement)}</td></tr>
+<tr><td>Virement bancaire, relevés entreprises</td><td class="n">${E.nbVirement}</td><td class="n">${eu(E.virement)}</td></tr>
+<tr><td>Remboursements aux clients</td><td></td><td class="n">${E.rembourse ? `− ${eu(Math.abs(E.rembourse))}` : eu(0)}</td></tr>
+</tbody><tfoot><tr><td>Net encaissé</td><td></td><td class="n">${eu(encTotal)}</td></tr></tfoot></table>
+${E.credit ? `<p class="muted">Dont réductions payées avec le crédit Proprigo (parrainage, geste commercial) : ${eu(E.credit)}, non encaissé.</p>` : ''}
+
+<h2>3. Créances clients à la fin du mois</h2>
+${d.creances.length ? `<table><thead><tr><th>Relevé</th><th>Client</th><th>Mois facturé</th><th>Échéance</th><th class="n">Montant TTC</th></tr></thead><tbody>
+${d.creances.map((c) => `<tr><td>${e(c.ref)}</td><td>${e(c.client)}</td><td>${e(c.mois)}</td><td>${e(c.echeance)}</td><td class="n">${eu(c.montant)}</td></tr>`).join('')}
+</tbody><tfoot><tr><td colspan="4">Total restant dû</td><td class="n">${eu(d.creances.reduce((t, c) => t + c.montant, 0))}</td></tr></tfoot></table>` : '<p class="muted">Aucun relevé entreprise impayé.</p>'}
+
+<h2>4. Charges liées à l'activité</h2>
+<table><tbody>
+<tr><td>Frais de paiement Stripe <span class="muted">(estimation, le montant exact est sur le relevé Stripe)</span></td><td class="n">${eu(d.charges.fraisStripe)}</td></tr>
+<tr><td>Intervenants indépendants payés <span class="muted">(leurs factures sont à joindre)</span></td><td class="n">${eu(indepTot)}</td></tr>
+<tr><td>Pourboires reversés aux intervenants <span class="muted">(${d.charges.nbPourboires}, payés par les clients)</span></td><td class="n">${eu(d.charges.pourboires)}</td></tr>
+<tr><td>Intervenants salariés : heures du mois <span class="muted">(${d.charges.salaries.nombre} personne(s), détail dans le fichier de paie)</span></td><td class="n">${String(d.charges.salaries.heures).replace('.', ',')} h</td></tr>
+</tbody></table>
+${d.charges.independants.length ? `<table><thead><tr><th>Intervenant indépendant</th><th class="n">Versements</th><th class="n">Heures</th><th class="n">Montant</th></tr></thead><tbody>
+${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.versements}</td><td class="n">${String(Math.round(x.heures * 100) / 100).replace('.', ',')}</td><td class="n">${eu(x.montant)}</td></tr>`).join('')}</tbody></table>` : ''}
+
+<h2>5. Fichiers à joindre</h2>
+<ul>
+<li>Factures et avoirs du mois (tableau) : proprigo-factures-${month}.csv</li>
+<li>Toutes les factures du mois en un PDF</li>
+<li>Paiements et remboursements (tableau) : proprigo-paiements-${month}.csv</li>
+<li>Paie des salariés (tableau) : proprigo-paie-${month}.csv</li>
+<li>À récupérer hors de Proprigo : relevé bancaire du mois, relevé des virements Stripe, factures d'achats (domiciliation, assurance, téléphone, produits, publicité), factures des intervenants indépendants.</li>
+</ul>
+<p class="muted">Synthèse produite automatiquement à partir des données de Proprigo. Elle aide le comptable mais ne remplace pas ses contrôles.</p>
+</body></html>`);
+    return { streamed: true };
+  });
+
   // ----- e-mails envoyés (mode local) -----
   route('GET', '/api/admin/outbox', ({ user }) => {
     need(user, 'admin');
