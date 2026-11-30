@@ -197,3 +197,11 @@
 
 - config/entreprise.json rempli : PROPRIGO, SASU au capital de 500 €, siège au 33 avenue Philippe-Auguste, 75011 Paris (Sofradom), président Adel OULED SAID, contact par e-mail uniquement (pas de téléphone affiché).
 - À compléter avec le Kbis : siret et rcs. Avec le compte Shine : iban et bic.
+
+## v1.15.0 — Audit du moteur d'attribution
+
+- Heures et codes postaux : une heure mal écrite (« 9h30 », « 25:00 ») ou un code postal invalide ne fausse plus aucun calcul ; la mission n'est simplement proposée à personne.
+- Plafond de 10 h de travail par jour et par intervenant (en plus des 3 missions maximum), conformément à la durée maximale légale.
+- Bureaux : les créneaux de l'intervenant préféré vont de 6 h à 22 h, comme la réservation (avant : 7 h à 20 h seulement).
+- Nouvelle alerte à l'équipe : un ménage payé encore sans intervenant 48 h puis 12 h avant déclenche un e-mail et une notification aux responsables, une seule fois par palier. Juste avant, l'attribution automatique est retentée.
+- Vérifié et sans changement : les droits (accepter ou refuser exige d'être l'intervenante concernée, attribuer exige l'administration), l'absence de conflit entre deux acceptations simultanées (calcul synchrone, sans interruption possible), les propositions n'envoient jamais l'adresse (seulement le code postal).

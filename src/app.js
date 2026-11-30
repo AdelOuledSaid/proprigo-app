@@ -979,7 +979,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       const homeId = Number(query.get('home_id')) || null;
       const asked = pastWorker(user.id, query.get('worker_id')) ? Number(query.get('worker_id')) : null;
       const pid = asked || engine.preferredIds(db, { client_id: user.id, home_id: homeId, series_id: null })[0];
-      if (pid) preferred = { id: pid, name: engine.firstName(db, pid), gender: genderOf(pid), slots: engine.slotsFor(db, pid, { date, cp, hours }).filter(later) };
+      if (pid) preferred = { id: pid, name: engine.firstName(db, pid), gender: genderOf(pid), slots: engine.slotsFor(db, pid, { date, cp, hours, service }).filter(later) };
     }
     return { slots, preferred };
   });
@@ -1401,7 +1401,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     const options = [];
     for (let k = 1; k <= 14 && options.length < 8; k++) {
       const date = addDays(pricing.todayParis(now()), k);
-      const times = engine.slotsFor(db, pid, { id: b.id, date, cp: b.cp, hours: b.hours });
+      const times = engine.slotsFor(db, pid, { id: b.id, date, cp: b.cp, hours: b.hours, service: b.service });
       const pick = times.includes(b.time) ? [b.time] : times.slice(0, 2);
       for (const t of pick) {
         const q = pricing.quote({ service: b.service, size: b.size, hours: b.service === 'airbnb' ? undefined : b.hours, cp: b.cp, date, kit: !!b.kit }, now());
@@ -3982,6 +3982,45 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     }
     return list.length;
   };
+  // ----- alerte à l'équipe : ménage payé, proche, et toujours sans intervenant -----
+  // Une seule alerte par palier (48 h puis 12 h avant), par e-mail et notification aux responsables.
+  db.exec('CREATE TABLE IF NOT EXISTS unassigned_alerts (booking_id INTEGER NOT NULL, level TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime(\'now\')), PRIMARY KEY (booking_id, level))');
+  const UNASSIGNED_LEVELS = [['12h', 12], ['48h', 48]];
+  const runUnassignedAlerts = () => {
+    const nowMs = Date.parse(`${pricing.todayParis(now())}T${nowParisHM()}:00Z`); // heure de Paris
+    const until = new Date(nowMs + 49 * 3600e3).toISOString().slice(0, 10);
+    const rows = db.prepare(`SELECT b.*, (SELECT COUNT(*) FROM offers o WHERE o.booking_id = b.id AND o.state = 'offered') AS open_offers
+      FROM bookings b WHERE b.status IN ('en_attente','proposee') AND b.payment_status NOT IN ('en_attente_paiement','paiement_echoue')
+      AND b.date >= ? AND b.date <= ?`).all(pricing.todayParis(now()), until);
+    const sent = [];
+    const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all();
+    for (let b of rows) {
+      const hoursAhead = (Date.parse(`${b.date}T${b.time}:00Z`) - nowMs) / 3600e3;
+      if (!Number.isFinite(hoursAhead) || hoursAhead < 0) continue;
+      const level = UNASSIGNED_LEVELS.find(([, h]) => hoursAhead <= h);
+      if (!level) continue;
+      if (db.prepare('SELECT 1 FROM unassigned_alerts WHERE booking_id = ? AND level = ?').get(b.id, level[0])) continue;
+      // avant d'alerter, une dernière tentative d'attribution automatique (une intervenante a pu se libérer)
+      if (b.status === 'en_attente') {
+        try { engine.assign(db, b.id); } catch { /* on alerte quand même */ }
+        b = { ...b, ...db.prepare('SELECT status, worker_id FROM bookings WHERE id = ?').get(b.id) };
+        if (b.status === 'attribuee') continue;
+      }
+      const offers = db.prepare("SELECT COUNT(*) AS n FROM offers WHERE booking_id = ? AND state = 'offered'").get(b.id).n;
+      const situation = b.status === 'proposee' ? `proposé à ${offers} intervenant(e)${offers > 1 ? 's' : ''}, sans réponse pour l'instant` : 'aucun intervenant disponible trouvé';
+      const delay = hoursAhead < 1 ? "dans moins d'une heure" : `dans ${Math.round(hoursAhead)} h`;
+      db.prepare('INSERT OR IGNORE INTO unassigned_alerts (booking_id, level) VALUES (?, ?)').run(b.id, level[0]);
+      const lines = [`Réservation n° ${b.id} : ${SERVICE_NAME[b.service] || 'Ménage'} ${fr(b.date)} à ${b.time} (${delay}), ${b.cp}, ${b.hours} h.`,
+        `Situation : ${situation}.`, 'Attribuez-le vous-même dans l\'administration, onglet « À traiter », ou prévenez le client.'];
+      for (const a of admins) {
+        mailer.send(a.email, `⚠️ Ménage sans intervenant ${delay} (n° ${b.id})`, 'Un ménage n\'a pas encore d\'intervenant', lines, { label: 'Ouvrir l\'administration', path: '/#/admin' });
+        pushAll(db, a.id, { title: `⚠️ Sans intervenant ${delay}`, body: `N° ${b.id} · ${fr(b.date)} ${b.time} · ${b.cp}`, url: '/#/admin', tag: `sans-intervenant-${b.id}` }).catch(() => {});
+      }
+      db_.log(db, `Alerte à l'équipe : réservation n° ${b.id} ${delay} et toujours sans intervenant (${situation}).`);
+      sent.push({ booking_id: b.id, level: level[0], hoursAhead: Math.round(hoursAhead), status: b.status, open_offers: offers });
+    }
+    return sent;
+  };
   if (autoSync) {
     setInterval(() => { try { runNudges(); } catch (e) { console.error('Relances :', e.message); } }, 24 * 3600e3).unref();
     setTimeout(() => { try { runDocExpiry(); } catch (e) { console.error('Documents :', e.message); } }, 90_000).unref();
@@ -3989,10 +4028,12 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     setInterval(() => { try { purgePhotos(); purgeAttempts(); purgeRejectedDocs(); } catch (e) { console.error('Nettoyage quotidien :', e.message); } }, 24 * 3600e3).unref();
     setInterval(() => { mailer.processQueue().catch((e) => console.error('File des e-mails :', e.message)); }, 5 * 60e3).unref();
     setTimeout(runReminders, 60_000).unref();
+    setInterval(() => { try { runUnassignedAlerts(); } catch (e) { console.error('Alertes sans intervenant :', e.message); } }, 3600e3).unref();
+    setTimeout(() => { try { runUnassignedAlerts(); } catch (e) { console.error('Alertes sans intervenant :', e.message); } }, 120_000).unref();
     setInterval(runReminders, 3600e3).unref();
   }
 
-  return { server, db, runReminders, runBackup, purgePhotos, reportError, runNudges, runDocExpiry };
+  return { server, db, runReminders, runBackup, purgePhotos, reportError, runNudges, runDocExpiry, runUnassignedAlerts };
 }
 
 module.exports = { createApp };

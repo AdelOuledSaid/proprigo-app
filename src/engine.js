@@ -10,9 +10,11 @@ const logEvent = log;
 const mailer = require('./mailer');
 
 const MAX_PER_DAY = 3;
+const MAX_HOURS_PER_DAY = 10; // durée maximale de travail sur une journée (Code du travail), trajets non compris
 const MAX_DISTANCE = 25; // en km : au-delà, pas le même secteur
 const TRAVEL_MIN = 30; // temps de trajet minimum entre deux missions
-const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+// « HH:MM » → minutes depuis minuit ; NaN si le format ou l'heure est invalide (jamais de comparaison faussée)
+const toMin = (t) => { const m = /^([01]\d|2[0-3]):([0-5]\d)/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 
 // Centres approximatifs des arrondissements de Paris et des départements d'Île-de-France.
 const PARIS = {
@@ -23,6 +25,8 @@ const PARIS = {
 };
 const DEPTS = { 92: [48.84, 2.24], 93: [48.91, 2.45], 94: [48.78, 2.45], 77: [48.62, 2.98], 78: [48.80, 1.95], 91: [48.52, 2.24], 95: [49.05, 2.15] };
 function centre(cp) {
+  cp = String(cp || '');
+  if (!/^\d{5}$/.test(cp)) return null;
   const d = Number(cp.slice(0, 2));
   if (d === 75) return PARIS[Number(cp.slice(3))] || PARIS[1];
   return DEPTS[d] || null;
@@ -33,7 +37,7 @@ function distance(a, b) {
   if (a === b) return 0;
   const p = centre(a);
   const q = centre(b);
-  if (!p || !q) return a.slice(0, 2) === b.slice(0, 2) ? 5 : 999;
+  if (!p || !q) return /^\d{5}$/.test(String(a)) && String(a).slice(0, 2) === String(b).slice(0, 2) ? 5 : 999;
   const rad = (x) => (x * Math.PI) / 180;
   const h = Math.sin(rad(q[0] - p[0]) / 2) ** 2 + Math.cos(rad(p[0])) * Math.cos(rad(q[0])) * Math.sin(rad(q[1] - p[1]) / 2) ** 2;
   return Math.max(1, Math.round(2 * 6371 * Math.asin(Math.sqrt(h)) * 10) / 10);
@@ -64,18 +68,22 @@ function candidates(db, booking, { withRefused = false } = {}) {
   const weekday = new Date(booking.date + 'T12:00:00Z').getUTCDay();
   const slot = db.prepare('SELECT start, end FROM availability WHERE worker_id = ? AND weekday = ?');
   const off = db.prepare('SELECT 1 FROM timeoff WHERE worker_id = ? AND start_date <= ? AND end_date >= ?');
+  const start = toMin(booking.time);
+  const end = start + booking.hours * 60;
+  if (!Number.isFinite(start) || !(booking.hours > 0)) return []; // heure ou durée invalide : personne
   // la mission doit tenir dans ses horaires du jour, hors congés
   const isAvailable = (w) => {
     const a = slot.get(w.user_id, weekday);
     if (!a || off.get(w.user_id, booking.date, booking.date)) return false;
-    return toMin(a.start) <= toMin(booking.time) && toMin(booking.time) + booking.hours * 60 <= toMin(a.end);
+    const from = toMin(a.start); const to = toMin(a.end);
+    return Number.isFinite(from) && Number.isFinite(to) && from <= start && end <= to;
   };
-  const start = toMin(booking.time);
-  const end = start + booking.hours * 60;
   // libre si elle a moins de 3 missions ce jour-là et aucune qui chevauche celle-ci (trajet compris)
   const isFree = (w) => {
     const day = sameDay.all(booking.date, booking.id, w.user_id, w.user_id);
     if (day.length >= MAX_PER_DAY) return false;
+    // pas plus de 10 h de travail dans la journée, cette mission comprise
+    if (day.reduce((t, o) => t + o.hours, 0) + booking.hours > MAX_HOURS_PER_DAY) return false;
     return day.every((o) => {
       const os = toMin(o.time);
       const oe = os + o.hours * 60;
@@ -244,9 +252,12 @@ function rememberWorker(db, booking, workerId) {
 }
 
 /** Heures d'une journée où une intervenante précise est libre pour ce ménage. */
-function slotsFor(db, workerId, { id = -1, date, cp, hours }) {
+// Plage horaire d'un service : bureaux de 6 h à 22 h (avant l'ouverture ou après la fermeture), autres ménages de 7 h à 20 h.
+const dayRange = (service) => (service === 'bureau' ? [6, 22] : [7, 20]);
+function slotsFor(db, workerId, { id = -1, date, cp, hours, service }) {
   const out = [];
-  for (let m = 7 * 60; m + hours * 60 <= 20 * 60; m += 30) {
+  const [from, to] = dayRange(service);
+  for (let m = from * 60; m + hours * 60 <= to * 60; m += 30) {
     const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`;
     if (candidates(db, { id, date, cp, time, hours }).some((w) => w.user_id === workerId)) out.push(time);
   }
@@ -258,7 +269,7 @@ function slotsFor(db, workerId, { id = -1, date, cp, hours }) {
 function requestSlots({ hours, service }) {
   if (!Number.isFinite(hours) || hours < 1 || hours > 12) return [];
   const out = [];
-  const [from, to] = service === 'bureau' ? [6, 22] : [7, 20];
+  const [from, to] = dayRange(service);
   for (let m = from * 60; m + hours * 60 <= to * 60; m += 30) {
     out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`);
   }
@@ -266,9 +277,10 @@ function requestSlots({ hours, service }) {
 }
 
 /** Heures de la journée (toutes les 30 min) où au moins une intervenante peut venir. */
-function freeSlots(db, { date, cp, hours }) {
+function freeSlots(db, { date, cp, hours, service }) {
   const out = [];
-  for (let m = 7 * 60; m + hours * 60 <= 20 * 60; m += 30) {
+  const [from, to] = dayRange(service);
+  for (let m = from * 60; m + hours * 60 <= to * 60; m += 30) {
     const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`;
     if (candidates(db, { id: -1, date, cp, time, hours }).length) out.push(time);
   }
@@ -308,4 +320,4 @@ function retryPending(db) {
 }
 
 module.exports = { setPushHook, requestSlots,
-  travelMinutes, frDate, tellWorkers, notify, preferredIds, slotsFor, firstName, freeSlots, toMin, assign, assignTo, retryPending, accept, refuse, candidates, proximity, distance, isActive, MAX_PER_DAY };
+  travelMinutes, frDate, tellWorkers, notify, preferredIds, slotsFor, firstName, freeSlots, toMin, assign, assignTo, retryPending, accept, refuse, candidates, proximity, distance, isActive, MAX_PER_DAY, MAX_HOURS_PER_DAY };
