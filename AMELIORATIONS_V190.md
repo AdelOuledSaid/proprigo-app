@@ -192,3 +192,8 @@
   4. charges : frais Stripe estimés, intervenants indépendants payés, pourboires reversés, heures des salariés ;
   5. liste des fichiers à joindre (factures, paiements, paie) et des pièces à récupérer ailleurs.
 - Réservé au responsable (pas au rôle planning).
+
+## v1.14.1 — Informations de la SASU
+
+- config/entreprise.json rempli : PROPRIGO, SASU au capital de 500 €, siège au 33 avenue Philippe-Auguste, 75011 Paris (Sofradom), président Adel OULED SAID, contact par e-mail uniquement (pas de téléphone affiché).
+- À compléter avec le Kbis : siret et rcs. Avec le compte Shine : iban et bic.
