@@ -267,3 +267,10 @@ Corrigé :
 - Page 1 « Quel service ? » : seulement le logement (s'il y en a) et les 5 choix, puis « Continuer ».
 - Page 2 « Votre ménage / Votre jardinage » : rappel du service choisi (bouton « Changer »), durée ou taille, matériel, fin de bail, options, tâches, photos avant/après.
 - « Retour » depuis la date ramène aux détails ; « Modifier » dans le résumé aussi.
+
+## v1.17.6 — « Mon planning » dans Mes réservations ; tâches avant les options
+
+- En haut de « Mes réservations » : carte « Mon planning », la semaine en pastilles avec une icône par ménage (🏠 🏢 🧳 🧽 🌿), flèches ‹ › pour changer de semaine, nombre de ménages de la semaine.
+- Elle s'ouvre sur la semaine du prochain ménage. Toucher un jour affiche ses ménages (heure, statut, intervenant, « à payer ») ; toucher un ménage fait défiler jusqu'à sa fiche complète, qui s'éclaire un instant.
+- Jour vide : « Rien de prévu ce jour-là » avec un bouton « Réserver ce jour » (la date est déjà choisie dans la réservation).
+- Page des détails de la réservation : « Ce qui doit être fait » passe avant « Options en plus ».

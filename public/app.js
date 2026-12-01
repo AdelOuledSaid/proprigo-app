@@ -706,16 +706,18 @@
              ${draft.service === 'grand' ? `<fieldset class="box"><legend>Fin de bail ?</legend>
                <p class="small muted" style="margin:0 0 8px">Choisissez la taille : la durée et la checklist de l'état des lieux sont réglées pour vous.</p>
                <div class="chips">${Object.entries(LEASE).map(([k, v]) => `<button type="button" data-lease="${k}" aria-pressed="${draft.lease === k}">${v.label} · ${String(v.hours).replace('.', ',')} h</button>`).join('')}</div></fieldset>` : ''}
+             `}
+        <details class="box"><summary>Ce qui doit être fait (${t.length} tâches)</summary>
+          <div id="tasks">${t.map((x, i) => `<label class="check"><input type="checkbox" data-task="${i}" checked> ${esc(x)}</label>`).join('')}</div>
+          <div class="row" style="flex-wrap:nowrap"><input type="text" id="newTask" maxlength="100" placeholder="Ajouter une tâche" aria-label="Ajouter une tâche" style="margin:0"><button type="button" class="btn ghost" id="addTask">Ajouter</button></div>
+        </details>
+        ${draft.service === 'airbnb' ? '' : `
              ${OPTIONABLE.includes(draft.service) ? `<fieldset class="box"><legend>Options en plus</legend>
                ${draft.service === 'grand' ? '<p class="small included-note">✓ Déjà compris dans le grand nettoyage, sans supplément : vitres accessibles, intérieur du four et du réfrigérateur, intérieur des placards.</p>' : ''}
                <p class="small muted" style="margin:0 0 6px">Facultatif. Chaque option ajoute du temps au ménage, au même prix de l'heure.</p>
                ${Object.entries(EXTRAS).filter(([k]) => !(INCLUDED[draft.service] || []).includes(k)).map(([k, v]) => `<label class="check"><input type="checkbox" data-extra="${k}" ${draft.extras.includes(k) ? 'checked' : ''}> <span>${v.label}<br><span class="muted small">+${String(v.hours).replace('.', ',')} h de ménage, soit +${eur(v.hours * (draft.service === 'grand' ? PRICES().grand : PRICES().menage))}</span></span></label>`).join('')}
                <p class="small" id="totalHours" style="margin:8px 0 0"></p>
              </fieldset>` : ''}`}
-        <details class="box"><summary>Ce qui doit être fait (${t.length} tâches)</summary>
-          <div id="tasks">${t.map((x, i) => `<label class="check"><input type="checkbox" data-task="${i}" checked> ${esc(x)}</label>`).join('')}</div>
-          <div class="row" style="flex-wrap:nowrap"><input type="text" id="newTask" maxlength="100" placeholder="Ajouter une tâche" aria-label="Ajouter une tâche" style="margin:0"><button type="button" class="btn ghost" id="addTask">Ajouter</button></div>
-        </details>
         <label class="check"><input type="checkbox" id="consent" ${draft.photoConsent ? 'checked' : ''}> Photos avant / après (visibles seulement par moi et l'équipe, supprimées après 90 jours)</label>
         <div class="nav2"><button class="btn ghost" id="back">Retour</button><button class="btn primary" id="next">Continuer</button></div>`, 1);
       document.getElementById('change').onclick = () => { draft.step = 1; render(); };
@@ -1008,7 +1010,7 @@
         const showStop = b.series_id && active && !series[b.series_id];
         if (b.series_id) series[b.series_id] = true;
         return `
-        <article class="card">
+        <article class="card" id="bk-${b.id}">
           <div class="row"><h3>${esc(label(b))}${b.series_id ? ' <span class="pill">Récurrent</span>' : ''}${b.paused ? ' <span class="pill">En pause (vacances)</span>' : ''}</h3>${livePill(b)}</div>
           <p class="muted" style="margin:6px 0 0">${dateFr(b.date)} à ${esc(b.time)} · ${esc(b.address)} · ${esc(b.cp)} · <b>${b.payment_status === 'garantie' ? 'Gratuit (garantie)' : eur(b.total)}</b>${b.kit ? ' · matériel fourni' : ''}</p>
           ${b.payment_status === 'garantie' ? '<p class="small" style="margin:6px 0 0"><span class="pill ok">Retour gratuit</span> Nous revenons reprendre les points que vous avez signalés.</p>' : ''}
@@ -1054,7 +1056,7 @@
     $app.innerHTML = `
       <div class="row"><h1>Mes réservations</h1><a class="btn primary" href="#/reserver">Nouvelle réservation</a></div>
       <p class="small muted">${FREE_CANCEL}</p>
-      ${list.length ? '' : '<p class="card muted">Aucune réservation pour le moment.</p>'}
+      ${list.length ? '<section class="card my-plan" id="myPlan" aria-label="Mon planning"></section>' : '<p class="card muted">Aucune réservation pour le moment.</p>'}
       <div id="billsBox"></div>
       ${visibleBookings.some((b) => !isHistory(b)) ? '<h2>Réservations en cours</h2>' : ''}
       ${(() => { const due = visibleBookings.filter((b) => b.payment_status === 'en_attente_paiement' && b.status !== 'annulee' && hoursLeft(b) >= 1); return due.length > 1 ? `<div class="pay-all"><span><b>${due.length} passages à régler</b>${eur(Math.round(due.reduce((t, b) => t + Number(b.total), 0) * 100) / 100)} au total · une facture par passage</span><button class="btn primary" id="payAll">💳 Tout payer en une fois</button></div>` : ''; })()}
@@ -1067,6 +1069,60 @@
         return `${toRate.length ? `<h2>Ménage${toRate.length > 1 ? 's' : ''} terminé${toRate.length > 1 ? 's' : ''}</h2>${toRate.map((b) => renderBooking(b)).join('')}` : ''}
           ${rest.length ? `<details class="history"><summary><span>📜 Historique</span><span class="small muted">${rest.length} ménage${rest.length > 1 ? 's' : ''} · Afficher</span></summary>${rest.map((b) => renderBooking(b)).join('')}</details>` : ''}`;
       })()}`;
+
+    // Mon planning : la semaine en pastilles avec une icône par ménage, comme dans l'espace intervenant
+    const plan = document.getElementById('myPlan');
+    if (plan) {
+      const ICON = { menage: '🏠', airbnb: '🧳', grand: '🧽', bureau: '🏢', jardin: '🌿' };
+      const isoAdd = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+      const monday = (d) => isoAdd(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
+      const today = todayParis();
+      const byDay = {};
+      list.filter((b) => b.status !== 'annulee').forEach((b) => { (byDay[b.date] = byDay[b.date] || []).push(b); });
+      Object.values(byDay).forEach((l) => l.sort((a, b) => a.time.localeCompare(b.time)));
+      const next = Object.keys(byDay).filter((d) => d >= today).sort()[0];
+      let pickDay = next && next <= isoAdd(today, 6) ? next : today;
+      let week = monday(next || today);
+      if (pickDay < week || pickDay > isoAdd(week, 6)) pickDay = next || today;
+      const ST = { en_attente: 'Recherche en cours', proposee: 'Recherche en cours', attribuee: 'Confirmé', en_cours: 'En cours', terminee: 'Terminé' };
+      const nice = (d, o) => new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { ...o, timeZone: 'UTC' });
+      const paintPlan = () => {
+        const days = Array.from({ length: 7 }, (_, i) => isoAdd(week, i));
+        const used = [...new Set(days.flatMap((d) => (byDay[d] || []).map((b) => b.service)))].filter((k) => ICON[k]);
+        const sel = byDay[pickDay] || [];
+        const total = days.reduce((n, d) => n + (byDay[d] || []).length, 0);
+        plan.innerHTML = `
+          <div class="bk-cal-head"><button type="button" class="bk-arrow" data-pw="-7" aria-label="Semaine précédente">‹</button>
+            <span class="my-plan-title"><b>Mon planning</b><small>${esc(nice(days[0], { day: 'numeric', month: 'short' }))} – ${esc(nice(days[6], { day: 'numeric', month: 'short' }))} · ${total ? `${total} ménage${total > 1 ? 's' : ''}` : 'rien de prévu'}</small></span>
+            <button type="button" class="bk-arrow" data-pw="7" aria-label="Semaine suivante">›</button></div>
+          <div class="cal-row" role="group" aria-label="Jours de la semaine">${days.map((d) => {
+            const it = byDay[d] || []; const f = it[0];
+            const done = it.length && it.every((b) => b.status === 'terminee');
+            return `<button type="button" class="cal-day" data-pday="${d}" aria-pressed="${d === pickDay}" aria-label="${esc(nice(d, { weekday: 'long', day: 'numeric', month: 'long' }))} : ${it.length ? `${it.length} ménage${it.length > 1 ? 's' : ''}` : 'rien'}">
+              <small>${esc(nice(d, { weekday: 'narrow' }))}</small>
+              <span class="cal-dot ${f ? `has ${f.service}` : ''} ${done ? 'past' : ''} ${d === today ? 'today' : ''}">${f ? (ICON[f.service] || '🧽') : Number(d.slice(8))}${it.length > 1 ? `<em>${it.length}</em>` : ''}</span>
+              ${f ? `<small class="cal-num">${Number(d.slice(8))}</small>` : ''}</button>`;
+          }).join('')}</div>
+          ${used.length ? `<p class="cal-legend">${used.map((k) => `<span>${ICON[k]} ${esc(SERVICE[k] || k)}</span>`).join('')}</p>` : ''}
+          <div class="cal-detail"><b class="bk-cal-sel">${esc(nice(pickDay, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>
+            ${sel.length ? sel.map((b) => `<button type="button" class="cal-item ${b.service}" data-goto-bk="${b.id}"><span class="cal-ico" aria-hidden="true">${ICON[b.service] || '🧽'}</span>
+                <span><b>${esc(b.time)} · ${esc(SERVICE[b.service] || '')}</b><small>${esc(ST[b.status] || '')}${b.worker_name ? ` · avec ${esc(b.worker_name.split(' ')[0])}` : ''}${b.payment_status === 'en_attente_paiement' ? ' · à payer' : ''}</small></span><i class="cal-go" aria-hidden="true">›</i></button>`).join('')
+              : `<p class="my-plan-empty"><span>Rien de prévu ce jour-là.</span>${pickDay >= today ? `<button type="button" class="btn ghost" data-book-day="${pickDay}">Réserver ce jour</button>` : ''}</p>`}
+          </div>`;
+        plan.querySelectorAll('[data-pw]').forEach((b) => b.onclick = () => { week = isoAdd(week, Number(b.dataset.pw)); pickDay = (days.map((d) => isoAdd(d, Number(b.dataset.pw))).find((d) => byDay[d]) || isoAdd(week, 0)); paintPlan(); });
+        plan.querySelectorAll('[data-pday]').forEach((b) => b.onclick = () => { pickDay = b.dataset.pday; paintPlan(); });
+        plan.querySelectorAll('[data-goto-bk]').forEach((b) => b.onclick = () => {
+          const card = document.getElementById(`bk-${b.dataset.gotoBk}`);
+          if (!card) return;
+          const h = card.closest('details.history'); if (h) h.open = true;
+          card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          card.classList.remove('flash'); void card.offsetWidth; card.classList.add('flash');
+        });
+        const bd = plan.querySelector('[data-book-day]');
+        if (bd) bd.onclick = () => { draft = DRAFT0(); draft.date = bd.dataset.bookDay; draft.calWeek = monday(bd.dataset.bookDay); go('#/reserver'); };
+      };
+      paintPlan();
+    }
 
     const act = (sel, fn) => $app.querySelectorAll(sel).forEach((btn) => btn.onclick = () => fn(btn));
     act('[data-prefslots]', async (btn) => {

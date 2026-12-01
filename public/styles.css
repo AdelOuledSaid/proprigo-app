@@ -1104,3 +1104,17 @@ details.history[open] > summary { margin-bottom: 12px; }
 .svc-chosen b { display: block; }
 .svc-chosen small { color: var(--muted, #5b6380); font-size: 14px; }
 .svc-chosen .btn { flex: none; padding: 8px 14px; min-height: 0; }
+
+/* v1.17.6 : « Mon planning » en haut de Mes réservations */
+.my-plan { margin: 14px 0 18px; }
+.my-plan-title { flex: 1; text-align: center; }
+.my-plan-title b { display: block; font-size: 18px; text-transform: none; }
+.my-plan-title small { color: var(--muted, #5b6380); font-size: 14px; }
+.cal-dot.past { opacity: .55; }
+button.cal-item { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.cal-item .cal-go { margin-left: auto; font-style: normal; font-size: 22px; color: var(--muted, #5b6380); }
+.my-plan-empty { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 8px 0 0; color: var(--muted, #5b6380); }
+.my-plan-empty .btn { padding: 8px 14px; min-height: 0; }
+article.card.flash { animation: bkFlash 1.4s ease-out; }
+@keyframes bkFlash { 0%, 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 45%, transparent); } 100% { box-shadow: none; } }
+@media (prefers-reduced-motion: reduce) { article.card.flash { animation: none; outline: 3px solid var(--blue); } }
