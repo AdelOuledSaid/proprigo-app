@@ -3785,7 +3785,9 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     needStaff(user);
     const bookingToAssign = db.prepare('SELECT paid, payment_status FROM bookings WHERE id = ?').get(id);
     if (!bookingToAssign) throw new HttpError(404, 'Réservation introuvable.');
-    if (production && (!bookingToAssign.paid || !['paye', 'garantie'].includes(bookingToAssign.payment_status))) throw new HttpError(409, 'Paiement confirmé requis avant attribution.');
+    // paiement confirmé : carte payée, retour gratuit, ou client professionnel facturé au mois (virement ou prélèvement SEPA)
+    const CONFIRMED = ['paye', 'garantie', 'virement', 'virement_facture', 'paye_virement', 'prelevement', 'paye_prelevement'];
+    if (production && !CONFIRMED.includes(bookingToAssign.payment_status)) throw new HttpError(409, 'Paiement confirmé requis avant attribution.');
     if (body.worker_id === 'auto') {
       db.prepare("DELETE FROM offers WHERE booking_id = ? AND state = 'offered'").run(id);
       const r = engine.assign(db, id);

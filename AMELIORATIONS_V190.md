@@ -231,3 +231,17 @@
 - Dans l'admin, un menu « Métier » remplace la case 🌿 (et le formulaire de création d'un intervenant le demande aussi).
 - Le moteur respecte ce choix : un jardinier seul ne reçoit ni ménage ni bureaux ; un intervenant « ménage » ne reçoit pas de jardinage.
 - Les intervenants déjà inscrits restent « ménage ».
+
+## v1.17.2 — Vérification de l'audit n°2 (sécurité, logique métier, données)
+
+Déjà en place (vérifié dans le code) :
+- Aucun secret dans le code (Stripe, Resend, FCM lus dans les variables d'environnement) ; sessions de 32 octets aléatoires ; aucun mot de passe écrit dans les journaux.
+- Requêtes SQL : toutes avec des `?` ; les rares morceaux insérés dans le texte sont des constantes du code ou des numéros créés par le serveur.
+- Lien de calendrier Airbnb/Booking : https seulement, domaines des plateformes seulement, adresses internes refusées (SSRF), pas de redirection, 10 s maximum, 1 Mo maximum.
+- Réservation non payée jamais attribuée automatiquement (`engine.assign`, `retryPending`, alerte « sans intervenant »).
+- Appels Stripe limités à 15 s ; e-mails avec nouvel essai puis file d'attente, jamais d'erreur renvoyée au client.
+- Prix figé sur la réservation et la facture ; recalculé seulement quand le client modifie lui-même ses heures.
+- Migrations : chaque colonne ajoutée seulement si absente ; démarrage deux fois sur la même base testé.
+
+Corrigé :
+- En production, l'attribution manuelle par l'admin refusait les ménages d'entreprise payés au mois (virement ou prélèvement SEPA) : ils sont maintenant acceptés ; non payé, paiement échoué ou simulé restent refusés. Test `attribution-pro`.
