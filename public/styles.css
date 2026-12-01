@@ -1118,3 +1118,14 @@ button.cal-item { width: 100%; border: 0; font: inherit; text-align: left; curso
 article.card.flash { animation: bkFlash 1.4s ease-out; }
 @keyframes bkFlash { 0%, 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--blue) 45%, transparent); } 100% { box-shadow: none; } }
 @media (prefers-reduced-motion: reduce) { article.card.flash { animation: none; outline: 3px solid var(--blue); } }
+
+/* v1.17.7 : étape « Où et quand ? » — adresse d'abord, jour et heure dans le même cadre */
+.addr-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.addr-grid label { margin: 0; }
+.addr-grid label:last-child input { max-width: 170px; }
+.when-time { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bk-same-day { margin: 10px 0 0; text-align: center; }
+.cal-dot.chosen { background: var(--blue); color: #fff; border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
+.when-sum { margin: 14px 0 0; padding: 10px 14px; border-radius: 14px; background: #f4f6ff; text-align: center; }
+.when-sum .ok { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 13px; margin-right: 4px; }
+.times { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)) !important; }

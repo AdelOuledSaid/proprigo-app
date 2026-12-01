@@ -274,3 +274,10 @@ Corrigé :
 - Elle s'ouvre sur la semaine du prochain ménage. Toucher un jour affiche ses ménages (heure, statut, intervenant, « à payer ») ; toucher un ménage fait défiler jusqu'à sa fiche complète, qui s'éclaire un instant.
 - Jour vide : « Rien de prévu ce jour-là » avec un bouton « Réserver ce jour » (la date est déjà choisie dans la réservation).
 - Page des détails de la réservation : « Ce qui doit être fait » passe avant « Options en plus ».
+
+## v1.17.7 — Étape « Où et quand ? » plus claire
+
+- Ordre : d'abord « 📍 Adresse du ménage » (adresse puis code postal), ensuite « 🗓️ Jour et heure d'arrivée » dans un seul cadre : la semaine, puis les heures juste en dessous (Matin / Après-midi / Fin de journée).
+- Le jour choisi est un rond bleu avec son numéro (plus d'icône ni de carte « Choisissez l'heure plus bas ») ; les jours où le client a déjà un ménage gardent leur icône, et une petite ligne « Déjà prévu ce jour-là » s'affiche si besoin.
+- En bas du cadre, un récapitulatif : « ✓ Ménage le jeudi 3 décembre à 10:00 ».
+- Heures sur 4 colonnes au lieu de 3 : la liste est plus courte.

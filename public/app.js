@@ -745,15 +745,20 @@
     // Étape 2 : date, heure et adresse
     const step2 = async () => {
       shell(`
-        <h1>Date et heure</h1>
-        <div class="grid2" style="gap:12px">
-          <label>Code postal<input type="text" id="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" required></label>
-        </div>
-        <fieldset class="box"><legend>Date</legend><div id="bkCal"></div></fieldset>
-        <label>Adresse<input type="text" id="address" autocomplete="street-address" value="${esc(draft.address)}" placeholder="Numéro, rue, étage, code d'accès" required></label>
+        <h1>Où et quand ?</h1>
+        <fieldset class="box"><legend>📍 Adresse du ménage</legend>
+          <div class="addr-grid">
+            <label>Adresse<input type="text" id="address" autocomplete="street-address" value="${esc(draft.address)}" placeholder="Ex. 12 rue de Paradis, 3e étage" required></label>
+            <label>Code postal<input type="text" id="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" placeholder="75011" required></label>
+          </div>
+        </fieldset>
         <fieldset class="box" id="whoBox" hidden></fieldset>
-        <fieldset class="box"><legend>Heure d'arrivée</legend><div id="slots"><p class="muted small">Chargement des créneaux proposés…</p></div><div id="prefNote"></div></fieldset>
-        ${draft.date === todayParis() ? `<label class="check"><input type="checkbox" id="urgent" ${draft.urgent ? 'checked' : ''}> Urgence : arrivée dans les 3 prochaines heures (+25 %)</label>` : ''}
+        <fieldset class="box"><legend>🗓️ Jour et heure d'arrivée</legend>
+          <div id="bkCal"></div>
+          <div class="when-time"><div id="slots"><p class="muted small">Chargement des créneaux proposés…</p></div><div id="prefNote"></div></div>
+          ${draft.date === todayParis() ? `<label class="check"><input type="checkbox" id="urgent" ${draft.urgent ? 'checked' : ''}> Urgence : arrivée dans les 3 prochaines heures (+25 %)</label>` : ''}
+          <p class="when-sum" id="whenSum"></p>
+        </fieldset>
         <fieldset class="box"><legend>Fréquence</legend>
           <div class="chips">${[['0', 'Une seule fois'], ['7', `Chaque semaine · −${Math.round(PRICES().subscription * 100)} %`], ['14', `Toutes les 2 semaines · −${Math.round(PRICES().subscription * 100)} %`]].map(([v, l]) => `<button type="button" data-repeat="${v}" aria-pressed="${draft.repeat === v}">${l}</button>`).join('')}</div>
           ${draft.repeat !== '0' ? `<label>Nombre de ménages réservés d'avance<select id="occ">${[4, 8, 12].map((n) => `<option ${Number(draft.occurrences) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><p class="small muted" style="margin:0">Même intervenante chaque fois que possible. Vous pouvez arrêter à tout moment.</p>` : ''}
@@ -777,7 +782,6 @@
       Object.values(planned).forEach((l) => l.sort((a, b) => a.time.localeCompare(b.time)));
       const paintCal = () => {
         const days = Array.from({ length: 7 }, (_, i) => isoAdd(draft.calWeek, i));
-        const used = [...new Set([draft.service, ...days.flatMap((d) => (planned[d] || []).map((b) => b.service))])].filter((k) => ICON[k]);
         const sel = planned[draft.date] || [];
         const month = new Date(days[3] + 'T12:00:00Z').toLocaleDateString(LOC(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
         const canPrev = draft.calWeek > monday(today);
@@ -792,16 +796,15 @@
               <small>${esc(new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'narrow', timeZone: 'UTC' }))}</small>
               ${(() => {
                 const it = planned[d] || []; const mine = d === draft.date;
-                const key = mine ? draft.service : it[0] && it[0].service;
-                const n = it.length + (mine ? 1 : 0);
+                const key = mine ? null : it[0] && it[0].service;
+                const n = mine ? 0 : it.length;
                 return `<span class="cal-dot ${off ? 'na' : ''} ${key ? `has ${key}` : ''} ${d === today ? 'today' : ''} ${mine ? 'chosen' : ''}">${key ? (ICON[key] || '🧽') : Number(d.slice(8))}${n > 1 ? `<em>${n}</em>` : ''}</span>${key ? `<small class="cal-num">${Number(d.slice(8))}</small>` : ''}`;
               })()}</button>`;
           }).join('')}</div>
-          ${used.length ? `<p class="cal-legend">${used.map((k) => `<span>${ICON[k]} ${esc(SERVICE[k] || k)}</span>`).join('')}</p>` : ''}
-          <div class="cal-detail"><b class="bk-cal-sel">${esc(new Date(draft.date + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</b>
-            <div class="cal-item ${draft.service} chosen-item"><span class="cal-ico" aria-hidden="true">${ICON[draft.service] || '🧽'}</span><span><b>${esc(SERVICE[draft.service] || '')}${draft.time ? ` · ${esc(draft.time)}` : ''}</b><small>${draft.time ? 'Votre nouvelle réservation' : 'Choisissez l\'heure plus bas'}</small></span></div>
-            ${sel.map((b) => `<a class="cal-item ${b.service}" href="#/mes-reservations"><span class="cal-ico" aria-hidden="true">${ICON[b.service] || '🧽'}</span><span><b>${esc(b.time)} · ${esc(SERVICE[b.service] || '')}</b><small>Déjà prévu${b.hours ? ` · ${String(b.hours).replace('.', ',')} h` : ''}</small></span></a>`).join('')}
-          </div>`;
+          ${sel.length ? `<p class="small muted bk-same-day">Déjà prévu ce jour-là : ${sel.map((b) => `${ICON[b.service] || '🧽'} ${esc(SERVICE[b.service] || '')} à ${esc(b.time)}`).join(', ')}</p>` : ''}`;
+        const sum = document.getElementById('whenSum');
+        const dl = new Date(draft.date + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+        if (sum) sum.innerHTML = draft.time ? `<span class="ok">✓</span> ${esc(SERVICE[draft.service] || '')} le <b>${esc(dl)} à ${esc(draft.time)}</b>` : `${esc(dl[0].toUpperCase() + dl.slice(1))} : choisissez l'heure d'arrivée.`;
         $app.querySelectorAll('[data-cw]').forEach((b) => b.onclick = () => { draft.calWeek = isoAdd(draft.calWeek, Number(b.dataset.cw)); paintCal(); });
         $app.querySelectorAll('#bkCal [data-date]').forEach((b) => b.onclick = () => { save(); draft.date = b.dataset.date; draft.time = null; draft.urgent = false; setTimeout(step2, 0); });
       };
