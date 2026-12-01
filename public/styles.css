@@ -1076,3 +1076,21 @@ details.history[open] > summary { margin-bottom: 12px; }
 .offer-wide-cta { display: grid; gap: 6px; }
 .offer-wide-cta .offer-price { margin: 0; }
 @media (max-width: 760px) { .offer-grid .offer-wide { grid-template-columns: 1fr; } }
+
+/* v1.17.3 : case à cocher avec liens (le texte s'écoule normalement), calendrier de réservation, créneaux par moment */
+.check > span { flex: 1; min-width: 0; line-height: 1.45; }
+.check:has(> span) { align-items: flex-start; }
+.check:has(> span) input { margin-top: 2px; }
+.bk-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.bk-cal-head b { text-transform: capitalize; }
+.bk-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--line); background: #fff; font-size: 22px; line-height: 1; color: var(--ink); cursor: pointer; }
+.bk-arrow:disabled { opacity: .35; cursor: default; }
+.cal-day:disabled { cursor: default; }
+.cal-dot.chosen { background: var(--blue); color: #fff; border-color: var(--blue); line-height: 1; }
+.cal-day[aria-pressed="true"] .cal-dot.chosen { border: 1.5px solid var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
+.bk-cal-sel { margin: 10px 0 0; text-align: center; text-transform: capitalize; }
+.slot-part { margin: 10px 0 6px; font-size: 14px; font-weight: 700; color: var(--muted, #5b6380); }
+.slot-part:first-child { margin-top: 0; }
+.times button.pref, .pref-dot { position: relative; }
+.times button.pref::after, .pref-dot { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--coral, #ff6a3d); }
+.times button.pref::after { position: absolute; top: 6px; right: 6px; }

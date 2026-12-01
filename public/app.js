@@ -734,8 +734,8 @@
         <h1>Date et heure</h1>
         <div class="grid2" style="gap:12px">
           <label>Code postal<input type="text" id="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" required></label>
-          <label>Date<input type="date" id="date" min="${todayParis()}" value="${esc(draft.date)}" required></label>
         </div>
+        <fieldset class="box"><legend>Date</legend><div id="bkCal"></div></fieldset>
         <label>Adresse<input type="text" id="address" autocomplete="street-address" value="${esc(draft.address)}" placeholder="Numéro, rue, étage, code d'accès" required></label>
         <fieldset class="box" id="whoBox" hidden></fieldset>
         <fieldset class="box"><legend>Heure d'arrivée</legend><div id="slots"><p class="muted small">Chargement des créneaux proposés…</p></div><div id="prefNote"></div></fieldset>
@@ -749,7 +749,33 @@
       const save = () => { draft.cp = document.getElementById('cp').value.trim(); draft.address = document.getElementById('address').value.trim(); };
       document.getElementById('back').onclick = () => { save(); draft.step = 1; render(); };
       document.getElementById('cp').onchange = () => { save(); draft.time = null; setTimeout(step2, 0); };
-      document.getElementById('date').onchange = (e) => { save(); draft.date = e.target.value; draft.time = null; draft.urgent = false; setTimeout(step2, 0); };
+      // calendrier de la semaine, comme dans l'espace intervenant : flèches pour changer de semaine, jours passés grisés
+      const isoAdd = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+      const monday = (d) => isoAdd(d, -((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7));
+      const today = todayParis();
+      const lastDay = isoAdd(today, 120);
+      if (!draft.date || draft.date < today) draft.date = today;
+      if (!draft.calWeek) draft.calWeek = monday(draft.date);
+      const paintCal = () => {
+        const days = Array.from({ length: 7 }, (_, i) => isoAdd(draft.calWeek, i));
+        const month = new Date(days[3] + 'T12:00:00Z').toLocaleDateString(LOC(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        const canPrev = draft.calWeek > monday(today);
+        const canNext = isoAdd(draft.calWeek, 7) <= lastDay;
+        document.getElementById('bkCal').innerHTML = `
+          <div class="bk-cal-head"><button type="button" class="bk-arrow" data-cw="-7" ${canPrev ? '' : 'disabled'} aria-label="Semaine précédente">‹</button>
+            <b>${esc(month)}</b><button type="button" class="bk-arrow" data-cw="7" ${canNext ? '' : 'disabled'} aria-label="Semaine suivante">›</button></div>
+          <div class="cal-row" role="group" aria-label="Jours de la semaine">${days.map((d) => {
+            const off = d < today || d > lastDay;
+            const label = new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+            return `<button type="button" class="cal-day" data-date="${d}" aria-pressed="${d === draft.date}" aria-label="${esc(label)}" ${off ? 'disabled' : ''}>
+              <small>${esc(new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'narrow', timeZone: 'UTC' }))}</small>
+              <span class="cal-dot ${off ? 'na' : ''} ${d === today ? 'today' : ''} ${d === draft.date ? 'chosen' : ''}">${Number(d.slice(8))}</span></button>`;
+          }).join('')}</div>
+          <p class="small muted bk-cal-sel">${esc(new Date(draft.date + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</p>`;
+        $app.querySelectorAll('[data-cw]').forEach((b) => b.onclick = () => { draft.calWeek = isoAdd(draft.calWeek, Number(b.dataset.cw)); paintCal(); });
+        $app.querySelectorAll('#bkCal [data-date]').forEach((b) => b.onclick = () => { save(); draft.date = b.dataset.date; draft.time = null; draft.urgent = false; setTimeout(step2, 0); });
+      };
+      paintCal();
       document.getElementById('address').onchange = save;
       const urg = document.getElementById('urgent');
       if (urg) urg.onchange = () => { draft.urgent = urg.checked; };
@@ -775,9 +801,13 @@
         if (draft.time && !r.slots.includes(draft.time)) draft.time = null;
         const paintSlots = () => {
           const p = r.preferred;
+          const parts = [['Matin', (t) => t < '12:00'], ['Après-midi', (t) => t >= '12:00' && t < '17:00'], ['Fin de journée', (t) => t >= '17:00']]
+            .map(([l, f]) => [l, r.slots.filter(f)]).filter(([, l]) => l.length);
+          const allPref = p && r.slots.every((t) => p.slots.includes(t));
+          const btn = (t) => `<button type="button" data-time="${t}" aria-pressed="${draft.time === t}" class="${p && !allPref && p.slots.includes(t) ? 'pref' : ''}">${t}</button>`;
           box.innerHTML = r.slots.length
-            ? `<div class="chips times">${r.slots.map((t) => `<button type="button" data-time="${t}" aria-pressed="${draft.time === t}">${t}${p && p.slots.includes(t) ? ' ★' : ''}</button>`).join('')}</div>
-               ${p ? `<p class="small muted" style="margin:6px 0 0">★ ${esc(p.name)} est actuellement disponible à ces heures (sous réserve de confirmation).</p>` : ''}`
+            ? `${parts.map(([l, list]) => `<p class="slot-part">${l}</p><div class="chips times">${list.map(btn).join('')}</div>`).join('')}
+               ${p ? `<p class="small muted" style="margin:8px 0 0">${allPref ? `${esc(p.name)} est disponible sur tous ces horaires` : `<span class="pref-dot" aria-hidden="true"></span> ${esc(p.name)} est disponible à ces heures`} (sous réserve de confirmation).</p>` : ''}`
             : '<p class="msg warn">Aucun créneau proposé pour cette date. Essayez une autre date.</p>';
           pref.innerHTML = p && draft.time && !p.slots.includes(draft.time) ? `<p class="notice"><b>${esc(p.name)} n'est pas libre à ${esc(draft.time)}.</b> L'équipe recherchera une intervenante et vous confirmera son attribution.${p.slots.length ? ` Choisissez une heure marquée ★ pour l'avoir.` : ` Elle n'est pas libre ce jour-là.`}</p>` : '';
           box.querySelectorAll('[data-time]').forEach((b) => b.onclick = () => { draft.time = b.dataset.time; paintSlots(); });
@@ -787,7 +817,7 @@
       document.getElementById('next').onclick = async () => {
         save();
         const err = document.getElementById('err2');
-        if (draft.address.length < 5) { err.textContent = "Indiquez l'adresse complète."; return; }
+        if (draft.address.length < 8 || (draft.address.match(/\p{L}{2,}/gu) || []).length < 2) { err.textContent = "Indiquez l'adresse complète (numéro et nom de la rue)."; return; }
         if (!draft.time) { err.textContent = 'Choisissez une heure d\'arrivée.'; return; }
         const q = await quote();
         if (!q.ok) { err.textContent = q.errors.join(' '); return; }
@@ -838,7 +868,7 @@
           ${draft.repeat !== '0' ? `<label>Mode de paiement<select id="payment_mode"><option value="all" ${draft.payment_mode === 'all' ? 'selected' : ''}>Toutes les interventions maintenant</option><option value="per_visit" ${draft.payment_mode === 'per_visit' ? 'selected' : ''}>Chaque intervention avant sa réalisation</option></select></label>` : ''}
           <p class="notice" style="margin:0">Paiement sécurisé via Stripe. Aucune intervention ne démarre sans paiement confirmé.</p>
         </div>
-        <label class="check"><input type="checkbox" id="cgv" ${draft.cgv ? 'checked' : ''}> J'accepte les <a href="#/cgv" target="_blank" rel="noopener">conditions générales de vente</a> et la <a href="#/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</label>
+        <label class="check"><input type="checkbox" id="cgv" ${draft.cgv ? 'checked' : ''}> <span>J'accepte les <a href="#/cgv" target="_blank" rel="noopener">conditions générales de vente</a> et la <a href="#/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</span></label>
         <p class="err" id="err4"></p>
         <div class="nav2"><button class="btn ghost" id="back">Retour</button><button class="btn primary" id="pay">${q.total > 0 ? `💳 Payer ${eur(q.total)}` : '✅ Confirmer : réglé par mon crédit'}</button></div>`, 4);
       const modeInput = document.getElementById('payment_mode');

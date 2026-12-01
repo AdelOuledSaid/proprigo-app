@@ -117,6 +117,8 @@ test('paiement Stripe confirmé : facture numérotée, e-mail client et e-mail �
     assert.equal(fact.status, 200);
     assert.match(fact.data, /Facture F2026-000001/);
     assert.match(fact.data, /Facture acquittée/);
+    assert.match(fact.data, /Total payé/); // v1.17.3 : facture déjà réglée par carte
+    assert.doesNotMatch(fact.data, /Total à payer/);
     assert.match(fact.data, /A2026-000001/);
     const av = await claire('GET', `/api/bookings/${b1}/receipt?doc=A2026-000001`);
     assert.match(av.data, /Avoir A2026-000001/);
@@ -311,5 +313,15 @@ test('page d\'accueil : code appelé avec le numéro de version, jamais gardé e
     assert.match(html, new RegExp(`href="/styles\\.css\\?v=${version.replace(/\./g, '\\.')}"`));
     assert.match(html, new RegExp(`<meta name="proprigo-version" content="${version.replace(/\./g, '\\.')}">`));
     assert.equal((await fetch(a.base + `/app.js?v=${version}`)).status, 200);
+  } finally { a.close(); }
+});
+
+test('v1.17.3 : adresse incomplète (« 12 rue ») refusée à la réservation', async () => {
+  const a = await start();
+  try {
+    const claire = await a.session('claire@proprigo.test', 'demo-proprigo');
+    const r = await claire('POST', '/api/bookings', { service: 'menage', hours: 3, cp: '75012', address: '12 rue', date: '2026-11-25', time: '10:00' });
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /numéro et nom de la rue/);
   } finally { a.close(); }
 });

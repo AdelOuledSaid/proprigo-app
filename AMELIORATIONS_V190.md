@@ -245,3 +245,12 @@ Déjà en place (vérifié dans le code) :
 
 Corrigé :
 - En production, l'attribution manuelle par l'admin refusait les ménages d'entreprise payés au mois (virement ou prélèvement SEPA) : ils sont maintenant acceptés ; non payé, paiement échoué ou simulé restent refusés. Test `attribution-pro`.
+
+## v1.17.3 — Retours sur téléphone (réservation et facture)
+
+- Paiement : la phrase « J'accepte les conditions générales de vente et la politique de confidentialité » s'affiche sur une ou deux lignes normales (avant, les liens étaient coupés en colonnes).
+- Date : un calendrier à la semaine, comme dans l'espace intervenant (flèches ‹ ›, jour d'aujourd'hui entouré, jours passés grisés, réservation jusqu'à 4 mois).
+- Heures : rangées par Matin / Après-midi / Fin de journée. Les étoiles sur chaque bouton sont supprimées : si l'intervenante choisie est libre partout, une seule phrase l'indique ; sinon un petit point orange marque ses créneaux.
+- Facture déjà réglée : « Total payé » au lieu de « Total à payer » (« Total à payer » reste seulement pour un virement pas encore reçu).
+- Facture : la phrase « attestation fiscale … à confirmer par l'expert-comptable » est retirée (elle promettait un crédit d'impôt pas encore ouvert). Le texte officiel s'affichera dès la déclaration services à la personne enregistrée dans l'admin.
+- Adresse : « 12 rue » seul est refusé ; il faut le numéro et le nom de la rue.

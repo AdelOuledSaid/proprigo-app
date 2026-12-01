@@ -30,6 +30,9 @@ class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
+/** Adresse complète : au moins deux mots et 8 caractères (« 12 rue » seul est refusé, « 12 rue de Paradis » accepté). */
+const fullAddress = (a) => String(a || '').trim().length >= 8 && (String(a).match(/\p{L}{2,}/gu) || []).length >= 2;
+
 function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed = true, secureCookies = false, production = false, paymentsEnabled = false, photosDir = null, icalAllowAny = false, icalFetch = undefined, autoSync = false, mail = {}, appUrl = 'http://localhost:3000', now = () => new Date(), backupDir = null, googleReviewUrl = '', adminEmail = '', companyConfig = null } = {}) {
   const PHOTOS = photosDir || (dbFile === ':memory:' ? fs.mkdtempSync(path.join(os.tmpdir(), 'proprigo-photos-')) : path.join(path.dirname(dbFile), 'photos'));
   fs.mkdirSync(PHOTOS, { recursive: true });
@@ -620,7 +623,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     const o = offerOf(q);
     const address = str(body.address, 200); const time = str(body.time, 5); const start = str(body.start, 10);
     const count = o.frequency === 'once' ? 1 : Math.round(Number(body.count));
-    if (address.length < 5) throw new HttpError(400, 'Indiquez l\'adresse des passages.');
+    if (!fullAddress(address)) throw new HttpError(400, 'Indiquez l\'adresse des passages (numéro et nom de la rue).');
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, 'Heure invalide.');
     if (!pricing.isValidDate(start) || start < pricing.todayParis(now())) throw new HttpError(400, 'Date du premier passage invalide.');
     if (!(count >= 1 && count <= 26)) throw new HttpError(400, 'Entre 1 et 26 passages à la fois.');
@@ -1292,7 +1295,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     if (!q.ok) throw new HttpError(400, q.errors.join(' '));
     if (!q.open) throw new HttpError(409, "Proprigo n'est pas encore ouvert à ce code postal. Inscrivez-vous sur la liste d'attente.");
     const address = str(body.address, 200);
-    if (address.length < 5) throw new HttpError(400, 'Indiquez l\'adresse complète.');
+    if (!fullAddress(address)) throw new HttpError(400, 'Indiquez l\'adresse complète (numéro et nom de la rue).');
     const time = str(body.time, 5);
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, 'Heure invalide.');
     if (body.date === pricing.todayParis(now()) && engine.toMin(time) < engine.toMin(nowParisHM()) + MIN_LEAD_MIN) throw new HttpError(400, 'Pour aujourd\'hui, choisissez une heure au moins 1 h à l\'avance.');
@@ -1429,7 +1432,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       hours: b.service === 'airbnb' ? undefined : (body.hours !== undefined ? Number(body.hours) : b.hours),
     };
     const address = body.address !== undefined ? str(body.address, 200) : b.address;
-    if (address.length < 5) throw new HttpError(400, 'Indiquez l\'adresse complète.');
+    if (!fullAddress(address)) throw new HttpError(400, 'Indiquez l\'adresse complète (numéro et nom de la rue).');
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(next.time)) throw new HttpError(400, 'Heure invalide.');
     const q = pricing.quote(next, now());
     if (!q.ok) throw new HttpError(400, q.errors.join(' '));
@@ -2399,7 +2402,7 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     const cp = str(body.cp ?? old.cp, 5);
     const service = pricing.SERVICES.includes(body.service) ? body.service : old.service || 'airbnb';
     if (name.length < 2) throw new HttpError(400, 'Donnez un nom au logement (ex. : Studio Montmartre).');
-    if (address.length < 5) throw new HttpError(400, 'Indiquez l\'adresse complète.');
+    if (!fullAddress(address)) throw new HttpError(400, 'Indiquez l\'adresse complète (numéro et nom de la rue).');
     if (!pricing.zoneOf(cp)) throw new HttpError(400, 'Code postal invalide.');
     const size = service === 'airbnb' ? (pricing.AIRBNB_HOURS[body.size] ? body.size : old.size || 'T2') : null;
     const hours = service === 'airbnb' ? null : Math.min(8, Math.max(2, Number(body.hours ?? old.hours) || 3));
@@ -3153,14 +3156,18 @@ ${parts || '<p>Aucune réservation retrouvée pour ce paiement : vérifiez dans 
     const title = isAvoir ? `Avoir ${doc.number}` : `Facture ${doc.number}`;
     const credit = Math.round((b.discount || 0) * 100);
     const noTva = Number(doc.tva_rate) === 0;
+    // « Total à payer » seulement si le client doit encore payer (virement pas encore reçu) ; sinon « Total payé »
+    const owed = !isAvoir && ['virement_facture', 'paye_virement'].includes(b.payment_status)
+      && !(b.bill_id && (db.prepare('SELECT paid_at FROM transfer_bills WHERE id = ?').get(b.bill_id) || {}).paid_at);
+    const totalLabel = isAvoir ? 'Total remboursé' : owed ? 'Total à payer' : 'Total payé';
     const table = noTva
       ? `<table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">Prix unitaire</th><th class="n">Total</th></tr></thead>
 <tbody><tr><td>${isAvoir ? 'Remboursement : ' : ''}${e(label)}<br><span class="muted">Prestation du ${e(fr(b.date))} à ${e(b.time)}</span></td><td class="n">1</td><td class="n">${eur(ttc)}</td><td class="n">${eur(ttc)}</td></tr></tbody>
-<tfoot><tr><td colspan="3">${isAvoir ? 'Total remboursé' : 'Total à payer'}</td><td class="n">${eur(ttc)}</td></tr></tfoot></table>
+<tfoot><tr><td colspan="3">${totalLabel}</td><td class="n">${eur(ttc)}</td></tr></tfoot></table>
 <p><b>TVA non applicable, art. 293 B du CGI.</b></p>`
       : `<table><thead><tr><th>Désignation</th><th class="n">Qté</th><th class="n">Prix HT</th><th class="n">TVA</th><th class="n">Total TTC</th></tr></thead>
 <tbody><tr><td>${isAvoir ? 'Remboursement : ' : ''}${e(label)}<br><span class="muted">Prestation du ${e(fr(b.date))} à ${e(b.time)}</span></td><td class="n">1</td><td class="n">${eur(ht)}</td><td class="n">${Math.round(doc.tva_rate * 1000) / 10} %</td><td class="n">${eur(ttc)}</td></tr></tbody>
-<tfoot><tr><td colspan="4">Total HT</td><td class="n">${eur(ht)}</td></tr><tr><td colspan="4">TVA ${Math.round(doc.tva_rate * 1000) / 10} %</td><td class="n">${eur(ttc - ht)}</td></tr><tr><td colspan="4">${isAvoir ? 'Total remboursé TTC' : 'Total TTC'}</td><td class="n">${eur(ttc)}</td></tr></tfoot></table>`;
+<tfoot><tr><td colspan="4">Total HT</td><td class="n">${eur(ht)}</td></tr><tr><td colspan="4">TVA ${Math.round(doc.tva_rate * 1000) / 10} %</td><td class="n">${eur(ttc - ht)}</td></tr><tr><td colspan="4">${isAvoir ? 'Total remboursé TTC' : owed ? 'Total TTC à payer' : 'Total TTC payé'}</td><td class="n">${eur(ttc)}</td></tr></tfoot></table>`;
     const body = `${isTest ? '<p class="test">DOCUMENT DE TEST : paiement simulé, aucune somme encaissée. Aucune valeur comptable.</p>' : ''}
 <div class="box"><div><h1>${e(title)}</h1><p class="muted">Date d'émission : ${e(day(doc.issued_at))}${isAvoir ? `<br>Avoir sur la facture ${e(doc.ref_invoice)}` : ''}</p></div>
 <div><b>${e(company.nomCommercial || 'Proprigo')}</b><br>${todo('raisonSociale', 'raison sociale')}${company.formeJuridique ? `, ${e(company.formeJuridique)}` : ''}${company.capital ? ` au capital de ${e(company.capital)}` : ''}<br>${todo('adresse', 'adresse du siège')}<br>SIRET : ${todo('siret', 'SIRET')}${company.rcs ? `<br>RCS ${e(company.rcs)}` : ''}${noTva ? '' : `<br>TVA intracommunautaire : ${todo('tvaIntracom', 'n° de TVA')}`}</div></div>
@@ -3176,7 +3183,7 @@ ${isAvoir ? `<p>Remboursé sur le moyen de paiement d'origine.</p>`
     : `<p>Facture acquittée${isTest ? '' : ` le ${e(day(doc.issued_at))}`} : ${credit > 0 ? `${eur(ttc - credit)} par carte bancaire et ${eur(credit)} avec le crédit Proprigo (parrainage, carte cadeau ou pack).` : 'réglée par carte bancaire.'}</p>`}
 ${isPro ? "<p class=\"muted\">Prestation à un professionnel. Escompte pour paiement anticipé : néant. En cas de retard de paiement : pénalités au taux de 3 fois le taux d'intérêt légal et indemnité forfaitaire pour frais de recouvrement de 40 € (art. L441-10 du Code de commerce).</p>"
     : sapOn() && SAP_SERVICES.includes(b.service) ? `<p class="muted">Prestation de services à la personne (déclaration n° ${e(sapSettings().numero)}), ouvrant droit au crédit d'impôt de l'article 199 sexdecies du Code général des impôts, dans les conditions en vigueur. L'attestation fiscale annuelle est disponible dans votre espace.</p>`
-    : "<p class=\"muted\">Service à la personne : l'attestation fiscale annuelle pour le crédit d'impôt sera disponible dès la déclaration de l'entreprise (à confirmer par l'expert-comptable).</p>"}
+    : ''}
 ${!isAvoir && avoirs.length ? `<p class="noprint"><b>Avoirs liés :</b> ${avoirs.map((a) => `<a href="?doc=${encodeURIComponent(a.number)}">${e(a.number)}</a> (${eur(a.amount_cents)})`).join(', ')}</p>` : ''}
 ${isAvoir ? `<p class="noprint"><a href="?">Voir la facture ${e(doc.ref_invoice)}</a></p>` : ''}
 <p class="noprint muted">Pour l'enregistrer en PDF : Ctrl + P sur ordinateur, ou Partager › Imprimer sur téléphone.</p>
