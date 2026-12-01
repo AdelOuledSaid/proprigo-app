@@ -261,3 +261,9 @@ Corrigé :
 - Les ménages déjà prévus du client apparaissent sur leur jour (pastille de couleur, chiffre orange s'il y en a plusieurs).
 - Le jour choisi est entouré en bleu avec l'icône du service réservé ; légende des icônes sous la semaine.
 - Sous le calendrier : le détail du jour (la nouvelle réservation et les ménages déjà prévus, avec un lien vers « Mes réservations »).
+
+## v1.17.5 — Réservation : choix du service sur une page à part
+
+- Page 1 « Quel service ? » : seulement le logement (s'il y en a) et les 5 choix, puis « Continuer ».
+- Page 2 « Votre ménage / Votre jardinage » : rappel du service choisi (bouton « Changer »), durée ou taille, matériel, fin de bail, options, tâches, photos avant/après.
+- « Retour » depuis la date ramène aux détails ; « Modifier » dans le résumé aussi.

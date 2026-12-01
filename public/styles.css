@@ -1098,3 +1098,9 @@ details.history[open] > summary { margin-bottom: 12px; }
 .times button.pref, .pref-dot { position: relative; }
 .times button.pref::after, .pref-dot { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--coral, #ff6a3d); }
 .times button.pref::after { position: absolute; top: 6px; right: 6px; }
+/* v1.17.5 : rappel du service choisi en haut de la page des détails */
+.svc-chosen { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 0 0 14px; border-radius: 18px; background: #f4f6ff; border: 1.5px solid var(--blue); }
+.svc-chosen > span:nth-child(2) { flex: 1; min-width: 0; }
+.svc-chosen b { display: block; }
+.svc-chosen small { color: var(--muted, #5b6380); font-size: 14px; }
+.svc-chosen .btn { flex: none; padding: 8px 14px; min-height: 0; }

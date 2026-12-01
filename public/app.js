@@ -680,11 +680,24 @@
 
     // Étape 1 : la prestation
     const step1 = () => {
+      shell(`
+        <h1>Quel service ?</h1>
+        <p class="muted" style="margin:-4px 0 12px">Choisissez, puis précisez les détails à l'étape suivante.</p>
+        ${homes.length ? `<label>Logement<select id="homeSel"><option value="">Autre adresse</option>${homes.map((h) => `<option value="${h.id}" ${draft.home_id === h.id ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select></label>` : ''}
+        <div class="svc svc4">${['menage', 'grand', 'airbnb', 'bureau', 'jardin'].map((k) => `<button type="button" data-svc="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${SERVICE[k]}</b><span>${SERVICE_HINT[k]}</span></button>`).join('')}</div>
+        <div class="nav2"><a class="btn ghost" href="#/">Annuler</a><button class="btn primary" id="next">Continuer</button></div>`, 1);
+      const hs = document.getElementById('homeSel');
+      if (hs) hs.onchange = () => { const h = homes.find((x) => String(x.id) === hs.value); if (h) useHome(h); else draft.home_id = null; step1(); };
+      $app.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { draft.service = b.dataset.svc; if (draft.service === 'airbnb' || draft.service === 'jardin') draft.kit = false; draft.time = null; step1(); });
+      document.getElementById('next').onclick = () => { draft.step = 1.5; render(); };
+    };
+
+    // Étape 1 bis : les détails du service choisi (durée, matériel, options, tâches, photos)
+    const step1b = () => {
       const t = tasks();
       shell(`
         <h1>${draft.service === 'jardin' ? 'Votre jardinage' : 'Votre ménage'}</h1>
-        ${homes.length ? `<label>Logement<select id="homeSel"><option value="">Autre adresse</option>${homes.map((h) => `<option value="${h.id}" ${draft.home_id === h.id ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select></label>` : ''}
-        <div class="svc svc4">${['menage', 'grand', 'airbnb', 'bureau', 'jardin'].map((k) => `<button type="button" data-svc="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${SERVICE[k]}</b><span>${SERVICE_HINT[k]}</span></button>`).join('')}</div>
+        <div class="svc-chosen"><span class="svc-art">${ART.services[draft.service]}</span><span><b>${SERVICE[draft.service]}</b><small>${SERVICE_HINT[draft.service]}</small></span><button type="button" class="btn ghost small" id="change">Changer</button></div>
         ${draft.service === 'airbnb'
           ? `<fieldset class="box"><legend>Taille du logement</legend><div class="chips">${Object.keys(SIZE).map((k) => `<button type="button" data-size="${k}" aria-pressed="${draft.size === k}">${SIZE[k]}</button>`).join('')}</div></fieldset>`
           : `<label>Durée<select id="hours">${[2, 2.5, 3, 3.5, 4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${Number(draft.hours) === h ? 'selected' : ''}>${String(h).replace('.', ',')} h</option>`).join('')}</select></label>
@@ -704,11 +717,10 @@
           <div class="row" style="flex-wrap:nowrap"><input type="text" id="newTask" maxlength="100" placeholder="Ajouter une tâche" aria-label="Ajouter une tâche" style="margin:0"><button type="button" class="btn ghost" id="addTask">Ajouter</button></div>
         </details>
         <label class="check"><input type="checkbox" id="consent" ${draft.photoConsent ? 'checked' : ''}> Photos avant / après (visibles seulement par moi et l'équipe, supprimées après 90 jours)</label>
-        <div class="nav2"><a class="btn ghost" href="#/">Annuler</a><button class="btn primary" id="next">Continuer</button></div>`, 1);
-      const hs = document.getElementById('homeSel');
-      if (hs) hs.onchange = () => { const h = homes.find((x) => String(x.id) === hs.value); if (h) useHome(h); else draft.home_id = null; step1(); };
-      $app.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { draft.service = b.dataset.svc; if (draft.service === 'airbnb' || draft.service === 'jardin') draft.kit = false; draft.time = null; step1(); });
-      $app.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => { draft.size = b.dataset.size; draft.time = null; step1(); });
+        <div class="nav2"><button class="btn ghost" id="back">Retour</button><button class="btn primary" id="next">Continuer</button></div>`, 1);
+      document.getElementById('change').onclick = () => { draft.step = 1; render(); };
+      document.getElementById('back').onclick = () => { draft.step = 1; render(); };
+      $app.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => { draft.size = b.dataset.size; draft.time = null; step1b(); });
       const paintTotal = () => { const el = document.getElementById('totalHours'); if (!el) return; const ex = extrasFor(draft.service, draft.extras); const h = draftHours(draft); el.innerHTML = ex.length ? `Durée totale : <b>${String(h).replace('.', ',')} h</b> (${String(draft.hours).replace('.', ',')} h + ${String(h - Number(draft.hours)).replace('.', ',')} h d'options)` : ''; };
       paintTotal();
       $app.querySelectorAll('[data-extra]').forEach((c) => c.onchange = () => { draft.extras = c.checked ? [...new Set([...draft.extras, c.dataset.extra])] : draft.extras.filter((x) => x !== c.dataset.extra); draft.time = null; paintTotal(); });
@@ -716,15 +728,15 @@
         const l = LEASE[b.dataset.lease];
         draft.lease = b.dataset.lease; draft.hours = l.hours; draft.time = null;
         draft.tasks = [...LEASE_TASKS]; draft.tasksService = 'grand';
-        step1(); toast(`Fin de bail ${l.label} : ${String(l.hours).replace('.', ',')} h et checklist de l'état des lieux.`);
+        step1b(); toast(`Fin de bail ${l.label} : ${String(l.hours).replace('.', ',')} h et checklist de l'état des lieux.`);
       });
       const hr = document.getElementById('hours');
       if (hr) hr.onchange = () => { draft.hours = Number(hr.value); draft.time = null; paintTotal(); };
       const kit = document.getElementById('kit');
       if (kit) kit.onchange = () => { draft.kit = kit.checked; };
       document.getElementById('consent').onchange = (e) => { draft.photoConsent = e.target.checked; };
-      $app.querySelectorAll('[data-task]').forEach((c) => c.onchange = () => { if (!c.checked) { draft.tasks.splice(Number(c.dataset.task), 1); step1(); $app.querySelector('details').open = true; } });
-      document.getElementById('addTask').onclick = () => { const v = document.getElementById('newTask').value.trim(); if (v.length >= 3) { draft.tasks.push(v); step1(); $app.querySelector('details').open = true; } };
+      $app.querySelectorAll('[data-task]').forEach((c) => c.onchange = () => { if (!c.checked) { draft.tasks.splice(Number(c.dataset.task), 1); step1b(); $app.querySelector('details').open = true; } });
+      document.getElementById('addTask').onclick = () => { const v = document.getElementById('newTask').value.trim(); if (v.length >= 3) { draft.tasks.push(v); step1b(); $app.querySelector('details').open = true; } };
       document.getElementById('next').onclick = () => { draft.step = 2; render(); };
     };
 
@@ -747,7 +759,7 @@
         <p class="err" id="err2"></p>
         <div class="nav2"><button class="btn ghost" id="back">Retour</button><button class="btn primary" id="next">Continuer</button></div>`, 2);
       const save = () => { draft.cp = document.getElementById('cp').value.trim(); draft.address = document.getElementById('address').value.trim(); };
-      document.getElementById('back').onclick = () => { save(); draft.step = 1; render(); };
+      document.getElementById('back').onclick = () => { save(); draft.step = 1.5; render(); };
       document.getElementById('cp').onchange = () => { save(); draft.time = null; setTimeout(step2, 0); };
       // calendrier de la semaine, comme dans l'espace intervenant : flèches pour changer de semaine, jours passés grisés
       const isoAdd = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -854,7 +866,7 @@
       shell(`
         <h1>Récapitulatif</h1>
         <dl class="facts">
-          <div><dt>Prestation</dt><dd>${draft.service === 'airbnb' ? `Ménage Airbnb ${SIZE[draft.size]} (ménage + linge)` : `${SERVICE[draft.service]} ${String(draft.hours).replace('.', ',')} h`}${draft.kit ? ', matériel fourni' : ''} <button class="link" data-goto="1">Modifier</button>${OPTIONABLE.includes(draft.service) && draft.extras.length ? `<br><span class="muted small">Options : ${draft.extras.map((k) => EXTRAS[k].label.toLowerCase()).join(', ')}</span>` : ''}</dd></div>
+          <div><dt>Prestation</dt><dd>${draft.service === 'airbnb' ? `Ménage Airbnb ${SIZE[draft.size]} (ménage + linge)` : `${SERVICE[draft.service]} ${String(draft.hours).replace('.', ',')} h`}${draft.kit ? ', matériel fourni' : ''} <button class="link" data-goto="1.5">Modifier</button>${OPTIONABLE.includes(draft.service) && draft.extras.length ? `<br><span class="muted small">Options : ${draft.extras.map((k) => EXTRAS[k].label.toLowerCase()).join(', ')}</span>` : ''}</dd></div>
           <div><dt>Date</dt><dd>${esc(dateLong(draft.date))} à ${esc(draft.time)}${n > 1 ? `, puis ${draft.repeat === '7' ? 'chaque semaine' : 'toutes les 2 semaines'} (${n} ménages)` : ''} <button class="link" data-goto="2">Modifier</button></dd></div>
           <div><dt>Adresse</dt><dd>${esc(draft.address)}, ${esc(draft.cp)}</dd></div>
           <div><dt>Intervenante</dt><dd>${esc(who)}</dd></div>
@@ -911,7 +923,7 @@
       };
     };
 
-    const render = () => ({ 1: step1, 2: step2, 3: step3, 4: step4 }[draft.step] || step1)();
+    const render = () => ({ 1: step1, 1.5: step1b, 2: step2, 3: step3, 4: step4 }[draft.step] || step1)();
     render();
   };
   // ---------- comptes ----------

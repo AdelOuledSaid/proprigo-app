@@ -1,6 +1,6 @@
 {
   "name": "proprigo",
-  "version": "1.17.4",
+  "version": "1.17.5",
   "private": true,
   "description": "Proprigo, ménage à la demande : première version (phase 1).",
   "engines": {
