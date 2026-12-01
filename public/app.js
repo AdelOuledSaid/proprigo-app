@@ -978,7 +978,7 @@
               <select name="statut" id="statut"><option value="S">Salariée de Proprigo</option><option value="I">Indépendante (auto-entrepreneuse)</option><option value="C">En coopérative (entrepreneuse-salariée)</option></select></label>
             <p class="small muted" id="caeHelp" hidden>Une coopérative d'activité et d'emploi facture Proprigo à votre place et vous verse un salaire, avec chômage, retraite et mutuelle. Vous restez libre d'accepter ou de refuser les ménages.</p>
             <label id="caeBox" hidden>Nom de votre coopérative (si vous en avez déjà une)<input type="text" name="cae_name" maxlength="80" placeholder="Ex. Coopaname"></label>
-            <label id="rateBox" hidden>Votre tarif horaire, facturé à Proprigo<input type="number" name="rate" min="15" max="40" step="0.5" value="22"></label>` : ''}
+            <label id="rateBox" hidden>Votre tarif horaire, facturé à Proprigo<input type="number" name="rate" min="15" max="40" step="0.5" value="20"></label>` : ''}
           <p class="small muted">Nous ne demandons que ces informations pour l'instant. Les autres documents ne seront demandés qu'aux étapes qui en ont besoin.</p>
           <button class="btn primary full">Créer mon compte</button>
         </form>
@@ -1918,7 +1918,7 @@
             <label>Métier<select name="metier"><option value="menage">Ménage</option><option value="jardin">Jardinage</option><option value="les2">Les deux</option></select></label>
             <label>Téléphone<input name="phone" maxlength="20"></label>
             <label>Femme ou homme<select name="gender"><option value="f">Femme (« intervenante »)</option><option value="h">Homme (« intervenant »)</option></select></label>
-            <label>Tarif horaire (indépendante)<input name="rate" type="number" min="15" max="40" step="0.5" placeholder="22"></label>
+            <label>Tarif horaire (indépendante)<input name="rate" type="number" min="15" max="40" step="0.5" placeholder="20"></label>
             <label>Coopérative (si entrepreneuse-salariée)<input name="cae_name" maxlength="80" placeholder="Nom de la coopérative"></label>
             <label>Mot de passe provisoire (10 caractères min.)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
           </div>

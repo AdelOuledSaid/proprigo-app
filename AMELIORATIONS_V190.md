@@ -300,3 +300,8 @@ Corrigé :
 - Pièces demandées en coopérative : identité, RIB de la coopérative, assurance RC pro, attestation de la coopérative (contrat CESA ou attestation d'accompagnement). Pas de SIRET ni d'attestation URSSAF personnels.
 - Étape de recrutement adaptée : « Contrat avec la coopérative » au lieu de « SIRET et attestation URSSAF ».
 - Pas d'option dans le ménage pour les salariés de Proprigo (le choix n'existe que pour les indépendants).
+
+## v1.18.2 — Tarif conseillé des indépendants : 20 €
+
+- Inscription d'un intervenant indépendant ou en coopérative : la case « Votre tarif horaire, facturé à Proprigo » est préremplie à 20 € (avant : 22 €). Il reste libre de mettre un autre montant (15 à 40 €).
+- Admin, création d'un compte : exemple du tarif à 20 €.
