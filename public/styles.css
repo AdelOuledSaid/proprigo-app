@@ -1068,3 +1068,11 @@ details.history[open] > summary { margin-bottom: 12px; }
 .push-ask .linkish { display: block; margin: 12px auto 0; }
 @media (max-width: 520px) { .push-ask { margin: auto auto 12px; } }
 .included-note { margin: 0 0 10px; padding: 10px 12px; border-radius: 14px; background: #e9f8ef; color: #17603a; }
+
+/* jardinage : carte en largeur sous les quatre prestations */
+.offer-grid .offer-wide { grid-column: 1 / -1; display: grid; grid-template-columns: 72px 1fr 240px; gap: 18px; align-items: center; }
+.offer-wide h3 { margin: 6px 0 4px; }
+.offer-wide ul { margin: 0; }
+.offer-wide-cta { display: grid; gap: 6px; }
+.offer-wide-cta .offer-price { margin: 0; }
+@media (max-width: 760px) { .offer-grid .offer-wide { grid-template-columns: 1fr; } }

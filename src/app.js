@@ -46,7 +46,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   {
     const addCol = (table, col, type) => { if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`); };
     for (const [c, t] of [['eta_at', 'TEXT'], ['finished_at', 'TEXT'], ['review_public', 'INTEGER NOT NULL DEFAULT 0'], ['review_hidden', 'INTEGER NOT NULL DEFAULT 0'],
-      ['guarantee_at', 'TEXT'], ['guarantee_text', 'TEXT'], ['guarantee_status', 'TEXT'], ['guarantee_of', 'INTEGER'], ['guarantee_visit_id', 'INTEGER']]) addCol('bookings', c, t);
+      ['guarantee_at', 'TEXT'], ['guarantee_text', 'TEXT'], ['guarantee_status', 'TEXT'], ['guarantee_of', 'INTEGER'], ['guarantee_visit_id', 'INTEGER'], ['paused', 'INTEGER NOT NULL DEFAULT 0']]) addCol('bookings', c, t);
     for (const [c, t] of [['marketing_optout', 'INTEGER NOT NULL DEFAULT 0'], ['last_nudge_at', 'TEXT'], ['wants_avance', 'INTEGER NOT NULL DEFAULT 0'], ['lang', 'TEXT']]) addCol('users', c, t);
   }
   // Compte responsable : ADMIN_EMAIL donne sa vraie adresse (connexion + alertes : nouvelles réservations, contestations, pannes).
@@ -204,6 +204,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   // photo de profil des intervenantes
   for (const [c, t] of [['avatar', 'TEXT'], ['avatar_status', 'TEXT'], ['avatar_at', 'TEXT']]) if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE workers ADD COLUMN ${c} ${t}`);
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'gender')) db.exec('ALTER TABLE workers ADD COLUMN gender TEXT'); // 'h' homme, sinon femme
+  if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'jardin')) db.exec('ALTER TABLE workers ADD COLUMN jardin INTEGER NOT NULL DEFAULT 0'); // 1 : accepte les missions de jardinage
   const genderOf = (wid) => (wid && (db.prepare('SELECT gender FROM workers WHERE user_id = ?').get(wid) || {}).gender === 'h' ? 'h' : 'f');
   const hasAvatar = (wid) => Boolean(wid && db.prepare("SELECT 1 FROM workers WHERE user_id = ? AND avatar IS NOT NULL AND avatar_status = 'valide'").get(wid));
   const bookingView = (b) => {
@@ -1062,7 +1063,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   const franchiseTVA = String(company.regimeTVA || '').toLowerCase() === 'franchise';
   const TVA_SEUIL = 37500; const TVA_SEUIL_MAJORE = 41250; // prestations de services, seuils 2026 (CA hors taxes)
   const companyMissing = ['raisonSociale', 'adresse', 'siret'].filter((k) => !String(company[k] || '').trim());
-  const tvaOf = (b) => (franchiseTVA ? 0 : pricing.PRO_SERVICES.includes(b.service) ? pricing.COSTS.tvaPro : pricing.COSTS.tvaParticulier);
+  const tvaOf = (b) => (franchiseTVA ? 0 : pricing.tvaFor(b.service));
   const caAnnee = (year) => { // chiffre d'affaires facturé de l'année (factures moins avoirs), en euros
     const r = db.prepare("SELECT COALESCE(SUM(CASE WHEN kind = 'facture' THEN amount_cents ELSE -amount_cents END), 0) AS c FROM invoices WHERE year = ? AND tva_rate = 0").get(year);
     return r.c / 100;
@@ -1119,7 +1120,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
 
   // ---- après un paiement confirmé : facture, e-mail au client, e-mail à l'équipe (une seule fois chacun)
   const ownerEmails = () => db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all().map((a) => a.email);
-  const SERVICE_NAME = { menage: 'Ménage', grand: 'Grand nettoyage', airbnb: 'Ménage Airbnb', bureau: 'Nettoyage de bureaux' };
+  const SERVICE_NAME = { menage: 'Ménage', grand: 'Grand nettoyage', airbnb: 'Ménage Airbnb', bureau: 'Nettoyage de bureaux', jardin: 'Jardinage' };
   function notifyTeamNewBooking(ids, { paidBy }) {
     const first = db.prepare('SELECT * FROM bookings WHERE id = ?').get(ids[0]);
     if (!first) return;
@@ -1458,6 +1459,63 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     return { ok: true, message: `Récurrence arrêtée : ${r.changes} ménage(s) à venir annulé(s).` };
   });
 
+  // ----- mettre un ménage régulier en pause (vacances) : les passages de la période sont retirés et remboursés, la récurrence continue -----
+  route('POST', '/api/series/:id/pause', ({ user, id, body }) => {
+    need(user, 'client');
+    const sr = db.prepare('SELECT * FROM series WHERE id = ? AND client_id = ? AND active = 1').get(id, user.id);
+    if (!sr) throw new HttpError(404, 'Ménage régulier introuvable.');
+    const from = String(body.from || ''); const to = String(body.to || '');
+    if (!pricing.isValidDate(from) || !pricing.isValidDate(to)) throw new HttpError(400, 'Choisissez les dates de début et de fin.');
+    if (to < from) throw new HttpError(400, 'La date de fin doit être après la date de début.');
+    if (to > addDays(from, 92)) throw new HttpError(400, 'Une pause dure au maximum 3 mois. Pour plus longtemps, arrêtez la récurrence.');
+    const inRange = db.prepare("SELECT * FROM bookings WHERE series_id = ? AND client_id = ? AND date >= ? AND date <= ? AND status IN ('en_attente','proposee','attribuee') ORDER BY date, time").all(id, user.id, from, to);
+    if (!inRange.length) throw new HttpError(409, 'Aucun ménage prévu pendant ces dates.');
+    const tooSoon = inRange.find((b) => hoursBefore(b) < FREE_CANCEL_HOURS || b.on_way_at || b.arrived_at);
+    if (tooSoon) throw new HttpError(409, `Le ménage du ${fr(tooSoon.date)} est dans moins de ${FREE_CANCEL_HOURS} h : commencez la pause après, ou écrivez-nous dans les messages.`);
+    let refund = 0;
+    const workers = new Map();
+    for (const b of inRange) {
+      const wasPaid = ['paye', 'simule'].includes(b.payment_status);
+      db.prepare("UPDATE bookings SET status = 'annulee', paused = 1, refund_amount = ?, payment_status = CASE WHEN payment_status IN ('paye','simule') THEN 'a_rembourser' ELSE payment_status END WHERE id = ?").run(wasPaid ? b.total : 0, b.id);
+      db.prepare('DELETE FROM offers WHERE booking_id = ?').run(b.id);
+      if (wasPaid) refund += b.total;
+      if (b.worker_id) workers.set(b.worker_id, [...(workers.get(b.worker_id) || []), b]);
+    }
+    refund = Math.round(refund * 100) / 100;
+    const dates = inRange.map((b) => fr(b.date)).join(', ');
+    db_.log(db, `Récurrence n° ${id} mise en pause par le client du ${from} au ${to} : ${inRange.length} ménage(s) retiré(s)${refund ? `, ${refund} € à rembourser` : ''}.`);
+    mailer.send(user.email, 'Votre ménage régulier est en pause', 'Bonnes vacances !', [`Ménages retirés : ${dates}.`, refund ? `${refund} € vous seront remboursés.` : 'Rien ne vous sera facturé pour ces dates.', 'Votre ménage régulier reprend ensuite normalement, avec le même intervenant.'], { label: 'Voir mes ménages', path: '/#/mes-reservations' });
+    for (const [wid, list] of workers) {
+      mailer.send(emailOf(wid), 'Missions retirées (client en vacances)', 'Un client met son ménage en pause', [`Missions retirées : ${list.map((b) => `${fr(b.date)} à ${b.time} (${b.cp})`).join(', ')}.`, 'Les missions suivantes de ce client restent prévues.'], { label: 'Voir mes missions', path: '/#/intervenante' });
+    }
+    return { ok: true, removed: inRange.length, refund, message: `Pause enregistrée : ${inRange.length} ménage${inRange.length > 1 ? 's' : ''} retiré${inRange.length > 1 ? 's' : ''}${refund ? `, ${String(refund).replace('.', ',')} € remboursés` : ''}. Le ménage régulier reprend ensuite.` };
+  });
+
+  // ----- ajouter un ménage à son agenda (iPhone, Outlook : fichier .ics ; Google : lien) -----
+  const icsEsc = (t) => String(t || '').replace(/\\/g, '\\\\').replace(/[;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, '\\n');
+  const icsStamp = (date, time) => `${date.replace(/-/g, '')}T${time.replace(':', '')}00`;
+  const icsEnd = (date, time, hours) => { const m = engine.toMin(time) + Math.round(hours * 60); const d = m >= 1440 ? addDays(date, 1) : date; const mm = m % 1440; return icsStamp(d, `${String(Math.floor(mm / 60)).padStart(2, '0')}:${String(mm % 60).padStart(2, '0')}`); };
+  route('GET', '/api/bookings/:id/calendar.ics', ({ user, id, res }) => {
+    need(user, 'client');
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ? AND client_id = ?').get(id, user.id);
+    if (!b) throw new HttpError(404, 'Réservation introuvable.');
+    const v = bookingView(b);
+    const title = `${SERVICE_NAME[b.service] || 'Ménage'} Proprigo`;
+    const who = v.worker_display ? `Intervenant : ${String(v.worker_display).split(' ')[0]}. ` : '';
+    const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Proprigo//Menage//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VTIMEZONE', 'TZID:Europe/Paris', 'BEGIN:STANDARD', 'DTSTART:19701025T030000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100', 'END:STANDARD',
+      'BEGIN:DAYLIGHT', 'DTSTART:19700329T020000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'END:DAYLIGHT', 'END:VTIMEZONE',
+      'BEGIN:VEVENT', `UID:booking-${b.id}@proprigo.fr`, `DTSTAMP:${new Date(now()).toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+      `DTSTART;TZID=Europe/Paris:${icsStamp(b.date, b.time)}`, `DTEND;TZID=Europe/Paris:${icsEnd(b.date, b.time, b.hours)}`,
+      `SUMMARY:${icsEsc(title)}`, `LOCATION:${icsEsc(`${b.address}, ${b.cp}`)}`,
+      `DESCRIPTION:${icsEsc(`${who}Pensez aux clés ou au code d'accès. Suivi et messages : ${appUrl}/#/mes-reservations`)}`,
+      'BEGIN:VALARM', 'TRIGGER:-PT12H', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(`${title} bientôt : pensez aux clés ou au code`)}`, 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': `attachment; filename="proprigo-menage-${b.date}.ics"`, 'Cache-Control': 'private, no-store' });
+    res.end(body + '\r\n');
+    return { streamed: true };
+  });
+
   route('GET', '/api/bookings/mine', ({ user }) => {
     need(user, 'client');
     return db.prepare("SELECT * FROM bookings WHERE client_id = ? AND NOT (status = 'annulee' AND payment_status = 'paiement_echoue' AND paid = 0) ORDER BY date DESC, time DESC").all(user.id).map((b) => {
@@ -1660,7 +1718,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   function fulfillTip(id) {
     const t = db.prepare("SELECT * FROM tips WHERE id = ? AND status = 'en_attente'").get(id);
     if (!t) return;
-    db.prepare("UPDATE tips SET status = 'paye', paid_at = datetime('now') WHERE id = ?").run(id);
+    db.prepare("UPDATE tips SET status = 'paye', paid_at = ? WHERE id = ?").run(new Date(now()).toISOString(), id); // horloge de l'appli (mois du pourboire cohérent avec « ce mois-ci »)
     const euros = (t.amount_cents / 100).toFixed(2).replace('.', ',').replace(',00', '');
     const client = db.prepare('SELECT name FROM users WHERE id = ?').get(t.client_id);
     const first = String(client && client.name || '').split(' ')[0] || 'Votre client';
@@ -1792,12 +1850,14 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   {
     let saved = null;
     try { saved = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'pricing'").get()?.value || 'null'); } catch { saved = null; }
+    // grille enregistrée avant l'arrivée du jardinage : on complète avec le prix par défaut, sans perdre les autres réglages
+    if (saved && saved.grid) for (const z of ['IDF', 'FR']) if (saved.grid[z] && saved.grid[z].jardin == null) saved.grid[z].jardin = pricing.DEFAULTS.grid[z].jardin;
     if (saved && pricing.validateSettings(saved).length) { db_.log(db, 'Tarifs enregistrés invalides : grille par défaut utilisée.'); saved = null; }
     pricing.applySettings(saved || pricing.DEFAULTS);
   }
   // ----- services à la personne (crédit d'impôt) -----
   // Le crédit d'impôt n'est mentionné qu'une fois la déclaration SAP faite et son numéro saisi dans l'admin.
-  const SAP_SERVICES = ['menage', 'grand'];
+  const SAP_SERVICES = ['menage', 'grand', 'jardin']; // jardinage : petits travaux, plafond de dépenses à part (5 000 € par an)
   const sapSettings = () => {
     try { return { declared: false, numero: '', ...JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'sap'").get()?.value || '{}') }; } catch { return { declared: false, numero: '' }; }
   };
@@ -1851,7 +1911,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     const pct = (x) => `${Math.round(x * 1000) / 10} %`;
     const zoneName = { IDF: 'Île-de-France', FR: 'hors IDF' };
     for (const z of ['IDF', 'FR']) {
-      for (const k of ['menage', 'grand', 'bureau']) if (a.grid[z][k] !== b.grid[z][k]) out.push(`${SERVICE_NAME[k]} ${zoneName[z]} : ${a.grid[z][k]} → ${b.grid[z][k]} €`);
+      for (const k of ['menage', 'grand', 'bureau', 'jardin']) if (a.grid[z][k] !== b.grid[z][k]) out.push(`${SERVICE_NAME[k]} ${zoneName[z]} : ${a.grid[z][k]} → ${b.grid[z][k]} €`);
       for (const k of Object.keys(b.grid[z].airbnb)) if (a.grid[z].airbnb[k] !== b.grid[z].airbnb[k]) out.push(`Airbnb ${pricing.SIZE_LABEL[k]} ${zoneName[z]} : ${a.grid[z].airbnb[k]} → ${b.grid[z].airbnb[k]} €`);
     }
     if (a.sunday !== b.sunday) out.push(`Dimanche et férié : ${pct(a.sunday)} → ${pct(b.sunday)}`);
@@ -1873,7 +1933,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   route('POST', '/api/admin/pricing', ({ user, body }) => {
     need(user, 'admin');
     const r = (x) => Math.round(Number(x) * 100) / 100;
-    const g = (z) => ({ menage: r(body?.grid?.[z]?.menage), grand: r(body?.grid?.[z]?.grand), bureau: r(body?.grid?.[z]?.bureau),
+    const g = (z) => ({ menage: r(body?.grid?.[z]?.menage), grand: r(body?.grid?.[z]?.grand), bureau: r(body?.grid?.[z]?.bureau), jardin: r(body?.grid?.[z]?.jardin ?? pricing.GRID[z].jardin),
       airbnb: Object.fromEntries(Object.keys(pricing.AIRBNB_HOURS).map((k) => [k, r(body?.grid?.[z]?.airbnb?.[k])])) });
     const next = { grid: { IDF: g('IDF'), FR: g('FR') }, sunday: r(body.sunday), urgent: r(body.urgent), subscription: r(body.subscription), kit: r(body.kit),
       openDepts: Array.isArray(body.openDepts) ? [...new Set(body.openDepts.map((d) => String(d).trim()))].filter(Boolean).sort() : [] };
@@ -2084,7 +2144,7 @@ ${items.map((o, i) => `<CdtTrfTxInf><PmtId><EndToEndId>${msgId.slice(-12)}-${i +
   route('GET', '/api/me/attestation', ({ user, query, res }) => {
     need(user, 'client');
     const year = /^\d{4}$/.test(query.get('year') || '') ? query.get('year') : pricing.todayParis(now()).slice(0, 4);
-    const rows = db.prepare("SELECT * FROM bookings WHERE client_id = ? AND status = 'terminee' AND service IN ('menage','grand') AND substr(date, 1, 4) = ? AND (paid = 1 OR ? = 0) ORDER BY date").all(user.id, year, production ? 1 : 0);
+    const rows = db.prepare("SELECT * FROM bookings WHERE client_id = ? AND status = 'terminee' AND service IN ('menage','grand','jardin') AND substr(date, 1, 4) = ? AND (paid = 1 OR ? = 0) ORDER BY date").all(user.id, year, production ? 1 : 0);
     const total = Math.round(rows.reduce((t, b) => t + b.total, 0) * 100) / 100;
     const e = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Attestation ${year}</title>
@@ -2093,7 +2153,7 @@ ${sapOn() ? '' : `<p class="warn"><b>Document provisoire.</b> Cette attestation 
 <h1>Attestation fiscale annuelle ${year}</h1>
 <p>${e(company.raisonSociale || 'Proprigo [RAISON SOCIALE]')}, ${e(company.adresse || '[ADRESSE]')}, SIRET ${e(company.siret || '[SIRET]')}${sapOn() ? `, déclaré organisme de services à la personne sous le n° ${e(sapSettings().numero)},` : ''} atteste que <b>${e(user.name)}</b> a bénéficié des prestations de ménage à domicile suivantes, réglées en ${year} :</p>
 <table><tr><th>Date</th><th>Prestation</th><th>Adresse</th><th class="n">Heures</th><th class="n">Montant TTC</th></tr>
-${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>${b.service === 'grand' ? 'Grand nettoyage' : 'Ménage'}</td><td>${e(b.address)}, ${e(b.cp)}</td><td class="n">${String(b.hours).replace('.', ',')}</td><td class="n">${b.total.toFixed(2).replace('.', ',')} €</td></tr>`).join('') || '<tr><td colspan="5">Aucune prestation éligible cette année.</td></tr>'}
+${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>${SERVICE_NAME[b.service] || 'Ménage'}</td><td>${e(b.address)}, ${e(b.cp)}</td><td class="n">${String(b.hours).replace('.', ',')}</td><td class="n">${b.total.toFixed(2).replace('.', ',')} €</td></tr>`).join('') || '<tr><td colspan="5">Aucune prestation éligible cette année.</td></tr>'}
 <tr><th colspan="4">Total réglé</th><th class="n">${total.toFixed(2).replace('.', ',')} €</th></tr></table>
 <p>Montant ouvrant droit au crédit d'impôt, selon les conditions en vigueur : ${total.toFixed(2).replace('.', ',')} €.</p>
 <p class="noprint"><button onclick="print()">Imprimer ou enregistrer en PDF</button></p></html>`;
@@ -2292,6 +2352,27 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     const languages = str(body.languages, 120);
     db.prepare('UPDATE workers SET bio = ?, languages = ? WHERE user_id = ?').run(bio || null, languages || null, user.id);
     return { ok: true, message: 'Votre présentation est enregistrée.' };
+  });
+
+  // ----- prestations acceptées par l'intervenant (jardinage : sur la base du volontariat) -----
+  route('GET', '/api/worker/skills', ({ user }) => {
+    need(user, 'intervenante');
+    return { jardin: Boolean(workerProfile(user.id).jardin) };
+  });
+  route('POST', '/api/worker/skills', ({ user, body }) => {
+    need(user, 'intervenante');
+    const on = body.jardin ? 1 : 0;
+    db.prepare('UPDATE workers SET jardin = ? WHERE user_id = ?').run(on, user.id);
+    db_.log(db, `${user.name} ${on ? 'accepte' : "n'accepte plus"} les missions de jardinage.`);
+    if (on) engine.retryPending(db);
+    return { ok: true, jardin: Boolean(on), message: on ? 'Vous recevrez aussi des missions de jardinage.' : 'Vous ne recevrez plus de missions de jardinage.' };
+  });
+  route('POST', '/api/admin/workers/:id/skills', ({ user, id, body }) => {
+    need(user, 'admin');
+    if (!db.prepare('SELECT 1 FROM workers WHERE user_id = ?').get(id)) throw new HttpError(404, 'Intervenant introuvable.');
+    db.prepare('UPDATE workers SET jardin = ? WHERE user_id = ?').run(body.jardin ? 1 : 0, id);
+    if (body.jardin) engine.retryPending(db);
+    return { ok: true, message: body.jardin ? 'Jardinage activé pour cet intervenant.' : 'Jardinage retiré pour cet intervenant.' };
   });
 
   // ----- espace propriétaires : logements -----
@@ -2884,7 +2965,7 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     const r2c = (n) => Math.round(n * 100) / 100;
     // une réservation : HT (sans TVA en franchise), coût de l'intervenante, frais (paiement, produits, linge)
     const one = (b) => {
-      const tva = franchiseTVA ? 0 : (pricing.PRO_SERVICES || []).includes(b.service) ? C.tvaPro : C.tvaParticulier;
+      const tva = franchiseTVA ? 0 : pricing.tvaFor(b.service);
       const ht = b.total / (1 + tva);
       const w = workers[b.worker_id];
       const hourCost = w && w.statut === 'I' ? rateAt(b.worker_id, b.date) || w.rate || C.salarieeParHeureFacturee : C.salarieeParHeureFacturee;
@@ -3655,7 +3736,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     const workers = db.prepare('SELECT w.user_id, w.statut, w.cp, w.absent, u.name FROM workers w JOIN users u ON u.id = w.user_id ORDER BY u.name').all()
       .filter((w) => engine.isActive({ ...workerProfile(w.user_id) }));
     const rows = db.prepare("SELECT id, date, time, hours, cp, service, size, status, worker_id, paid, payment_status FROM bookings WHERE date BETWEEN ? AND ? AND status IN ('en_attente','proposee','attribuee','en_cours','terminee') ORDER BY date, time").all(start, end);
-    return { start, end, workers, bookings: rows.map((b) => ({ ...b, label: `${b.service === 'airbnb' ? 'Airbnb ' + (b.size || '') : b.service === 'bureau' ? 'Bureaux' : b.service === 'grand' ? 'Grand nettoyage' : 'Ménage'} ${b.service === 'airbnb' ? '' : String(b.hours).replace('.', ',') + ' h'}`.trim() })) };
+    return { start, end, workers, bookings: rows.map((b) => ({ ...b, label: `${b.service === 'airbnb' ? 'Airbnb ' + (b.size || '') : b.service === 'bureau' ? 'Bureaux' : SERVICE_NAME[b.service] || 'Ménage'} ${b.service === 'airbnb' ? '' : String(b.hours).replace('.', ',') + ' h'}`.trim() })) };
   });
 
   route('GET', '/api/admin/bookings/:id/candidates', ({ user, id }) => {

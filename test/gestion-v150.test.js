@@ -144,7 +144,7 @@ test('contestation Stripe : alerte, incident, dossier de preuve, clôture ; écr
     assert.match(ev.data, /1\/1 cochées/);
 
     // paiement listé avec sa facture ; un remboursement partiel apparaît avec son avoir
-    const real = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+    const real = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(NOW).slice(0, 7); // le mois de l'horloge de l'appli
     a.db.prepare("UPDATE bookings SET payment_status = 'a_rembourser', refund_amount = 20 WHERE id = ?").run(bid);
     await admin('POST', `/api/admin/bookings/${bid}/refunded`, {});
     const list = await admin('GET', `/api/admin/payments?month=${real}`);

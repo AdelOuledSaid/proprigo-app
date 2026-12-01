@@ -205,3 +205,21 @@
 - Bureaux : les créneaux de l'intervenant préféré vont de 6 h à 22 h, comme la réservation (avant : 7 h à 20 h seulement).
 - Nouvelle alerte à l'équipe : un ménage payé encore sans intervenant 48 h puis 12 h avant déclenche un e-mail et une notification aux responsables, une seule fois par palier. Juste avant, l'attribution automatique est retentée.
 - Vérifié et sans changement : les droits (accepter ou refuser exige d'être l'intervenante concernée, attribuer exige l'administration), l'absence de conflit entre deux acceptations simultanées (calcul synchrone, sans interruption possible), les propositions n'envoient jamais l'adresse (seulement le code postal).
+
+## v1.16.0 — Côté client : agenda et pause vacances
+
+- « 📅 Ajouter à mon agenda » sur chaque ménage à venir : agenda iPhone, Mac ou Outlook (fichier .ics, heure de Paris, rappel la veille) ou Google Agenda.
+- « Mettre en pause (vacances) » sur un ménage régulier : le client choisit du … au … (3 mois maximum). Les ménages de la période sont retirés et remboursés, l'intervenant est prévenu, la récurrence reprend ensuite avec le même intervenant. Impossible pour un ménage à moins de 24 h.
+- Les ménages retirés s'affichent « En pause (vacances) ».
+- Traduit en anglais pour les clients.
+- Correction : la date de paiement d'un pourboire suit l'horloge de l'appli (le total « ce mois-ci » de l'intervenant reste juste).
+- Tests : trois tests dépendaient du mois réel ; ils suivent maintenant l'horloge de l'appli.
+
+## v1.17.0 — Jardinage
+
+- Nouvelle prestation « Jardinage » : 42 € TTC de l'heure en Île-de-France (38 € ailleurs), de 2 à 8 h, créneaux de 8 h à 18 h.
+- TVA à 20 % sur les factures (règle des petits travaux de jardinage), crédit d'impôt pour les particuliers une fois Proprigo déclaré services à la personne (plafond à part de 5 000 € par an), présent sur l'attestation annuelle.
+- Matériel du client (tondeuse, taille-haie, sacs) : pas d'option matériel. Checklist par défaut : tonte, haies et arbustes, désherbage, feuilles, déchets verts en sacs.
+- Intervenants volontaires seulement : case « J'accepte aussi le petit jardinage » dans leur compte, ou case 🌿 dans l'admin. Le moteur ne propose le jardinage qu'à eux.
+- Accueil : carte « Petit jardinage » sous les quatre prestations. Admin › Tarifs : prix du jardinage modifiable. CGV : article 2 complété.
+- Une grille de prix déjà enregistrée garde ses valeurs ; le jardinage y est ajouté à son prix par défaut.

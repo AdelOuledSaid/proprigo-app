@@ -93,6 +93,7 @@ function candidates(db, booking, { withRefused = false } = {}) {
   };
   return workers
     .filter((w) => isActive(w) && (withRefused || !refused.has(w.user_id)))
+    .filter((w) => booking.service !== 'jardin' || w.jardin === 1) // jardinage : seulement les intervenants volontaires
     .map((w) => ({ ...w, refused: refused.has(w.user_id) }))
     .filter(isAvailable)
     .filter(isFree)
@@ -252,14 +253,14 @@ function rememberWorker(db, booking, workerId) {
 }
 
 /** Heures d'une journée où une intervenante précise est libre pour ce ménage. */
-// Plage horaire d'un service : bureaux de 6 h à 22 h (avant l'ouverture ou après la fermeture), autres ménages de 7 h à 20 h.
-const dayRange = (service) => (service === 'bureau' ? [6, 22] : [7, 20]);
+// Plage horaire d'un service : bureaux de 6 h à 22 h (avant l'ouverture ou après la fermeture), jardinage de 8 h à 18 h, autres ménages de 7 h à 20 h.
+const dayRange = (service) => (service === 'bureau' ? [6, 22] : service === 'jardin' ? [8, 18] : [7, 20]); // jardin : en journée, sans gêner les voisins
 function slotsFor(db, workerId, { id = -1, date, cp, hours, service }) {
   const out = [];
   const [from, to] = dayRange(service);
   for (let m = from * 60; m + hours * 60 <= to * 60; m += 30) {
     const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`;
-    if (candidates(db, { id, date, cp, time, hours }).some((w) => w.user_id === workerId)) out.push(time);
+    if (candidates(db, { id, date, cp, time, hours, service }).some((w) => w.user_id === workerId)) out.push(time);
   }
   return out;
 }
@@ -282,7 +283,7 @@ function freeSlots(db, { date, cp, hours, service }) {
   const [from, to] = dayRange(service);
   for (let m = from * 60; m + hours * 60 <= to * 60; m += 30) {
     const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${m % 60 ? '30' : '00'}`;
-    if (candidates(db, { id: -1, date, cp, time, hours }).length) out.push(time);
+    if (candidates(db, { id: -1, date, cp, time, hours, service }).length) out.push(time);
   }
   return out;
 }

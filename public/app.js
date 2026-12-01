@@ -13,7 +13,7 @@
   const dateFr = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   const todayParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
   const SIZE = { studio: 'Studio', T2: 'T2', T3: 'T3', maison: 'Maison' };
-  const SERVICE = { menage: 'Ménage', grand: 'Grand nettoyage', airbnb: 'Ménage Airbnb', bureau: 'Nettoyage de bureaux' };
+  const SERVICE = { menage: 'Ménage', grand: 'Grand nettoyage', airbnb: 'Ménage Airbnb', bureau: 'Nettoyage de bureaux', jardin: 'Jardinage' };
   const PRO = ['airbnb', 'bureau']; // prestations aux professionnels : TVA 20 %, pas de crédit d'impôt
   const STATUS = {
     en_attente: ['Recherche en cours', 'warn'], proposee: ['Recherche en cours', 'warn'], attribuee: ['Confirmée', ''],
@@ -148,7 +148,7 @@
   setInterval(checkVersion, 5 * 60e3);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
   // Prix en vigueur (envoyés par le serveur, modifiables dans l'admin) ; valeurs de secours si hors ligne.
-  const PRICES = () => CONFIG.prices || { menage: 36, grand: 44, bureau: 43.2, bureauHT: 36, airbnb: { studio: 99, T2: 125, T3: 152, maison: 205 }, kit: 15, sunday: 0.2, urgent: 0.25, subscription: 0.1 };
+  const PRICES = () => CONFIG.prices || { menage: 36, grand: 44, bureau: 43.2, jardin: 42, bureauHT: 36, airbnb: { studio: 99, T2: 125, T3: 152, maison: 205 }, kit: 15, sunday: 0.2, urgent: 0.25, subscription: 0.1 };
   const pct = (x) => `${Math.round(x * 100)} %`;
   // Crédit d'impôt : affiché seulement une fois la déclaration « services à la personne » enregistrée dans l'admin.
   const sapOn = () => Boolean(CONFIG.sap && CONFIG.sap.declared);
@@ -174,6 +174,7 @@
   };
   DEFAULT_TASKS.grand = [...DEFAULT_TASKS.menage, 'Intérieur du four et du réfrigérateur', 'Vitres accessibles', 'Intérieur des placards'];
   DEFAULT_TASKS.bureau = ['Bureaux : poussière des postes de travail, sans déplacer les dossiers', 'Vider les corbeilles et trier les déchets', 'Sols : aspirateur et serpillière', 'Cuisine ou coin café : plans de travail, évier, machine à café', 'Sanitaires : nettoyage et réassort (papier, savon)', 'Salle de réunion : tables et chaises', 'Poignées de porte et interrupteurs'];
+  DEFAULT_TASKS.jardin = ['Tonte de la pelouse', 'Taille des haies et des arbustes', 'Désherbage des massifs et des allées', 'Ramassage des feuilles', 'Déchets verts mis en sacs (sacs fournis par le client)'];
   DEFAULT_TASKS.airbnb = [...DEFAULT_TASKS.menage, 'Changer les draps et les serviettes', 'Faire les lits', 'Réassort : papier toilette, savon, café', "Vérifier l'état du logement et signaler tout dégât"];
   const WEEKDAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
   const HALF_HOURS = Array.from({ length: 33 }, (_, i) => `${String(6 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
@@ -251,7 +252,7 @@
   const extrasFor = (svc, list) => (list || []).filter((k) => !(INCLUDED[svc] || []).includes(k));
   const LEASE = { studio: { label: 'Studio', hours: 4 }, T2: { label: '2 pièces', hours: 5 }, T3: { label: '3 pièces', hours: 7 }, maison: { label: 'Maison', hours: 8 } };
   const LEASE_TASKS = ['Cuisine : intérieur des placards, four, réfrigérateur, hotte, plaques', 'Salle de bain : calcaire, joints, robinetterie, miroir', 'WC : cuvette, abattant, sol, murs autour', 'Sols de toutes les pièces : aspirateur et serpillière', 'Plinthes, portes, poignées et interrupteurs', 'Intérieur des placards et penderies', 'Vitres intérieures accessibles', 'Traces sur les murs (quand c\'est possible)', 'Radiateurs et grilles de ventilation'];
-  const SERVICE_HINT = { menage: 'Ménage courant, à l\'heure', grand: 'Fin de bail, remise en état', airbnb: 'Forfait ménage + linge', bureau: 'Locaux professionnels' };
+  const SERVICE_HINT = { menage: 'Ménage courant, à l\'heure', grand: 'Fin de bail, remise en état', airbnb: 'Forfait ménage + linge', bureau: 'Locaux professionnels', jardin: 'Tonte, haies, désherbage' };
   const dateLong = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
   // ---------- accueil ----------
@@ -279,7 +280,7 @@
           <p class="lead">Ménage à domicile, logements Airbnb, grand nettoyage et bureaux à Paris et en Île-de-France. Des intervenantes vérifiées, un prix connu avant de payer.</p>
           <div class="live-mini" aria-label="Les étapes de votre ménage">${liveSteps(true)}</div>
           <form class="card stack choose" id="start">
-            <div class="svc svc4">${['menage', 'airbnb', 'grand', 'bureau'].map((k) => `<button type="button" data-pick="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${k === 'menage' ? 'À domicile' : SERVICE[k]}</b><span>${{ menage: `${eu(P.menage)} € / h`, airbnb: `dès ${eu(P.airbnb.studio)} €`, grand: `${eu(P.grand)} € / h`, bureau: CONFIG.franchiseTVA ? `${eu(P.bureau)} € / h` : `${eu(P.bureauHT)} € HT / h` }[k]}</span></button>`).join('')}</div>
+            <div class="svc svc4">${['menage', 'airbnb', 'grand', 'bureau', 'jardin'].map((k) => `<button type="button" data-pick="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${k === 'menage' ? 'À domicile' : SERVICE[k]}</b><span>${{ menage: `${eu(P.menage)} € / h`, airbnb: `dès ${eu(P.airbnb.studio)} €`, grand: `${eu(P.grand)} € / h`, bureau: CONFIG.franchiseTVA ? `${eu(P.bureau)} € / h` : `${eu(P.bureauHT)} € HT / h` }[k]}</span></button>`).join('')}</div>
             <nav class="pro-links" aria-label="Pour les professionnels"><span>Vous êtes un professionnel ?</span><a href="#/pro">🏢 Entreprises</a><a href="#/syndics">🏛️ Syndics</a><a href="#/agences">🔑 Agences immobilières</a></nav>
             <div class="cp-row">
               <label>Code postal du logement<input type="text" name="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" placeholder="Ex. 75011" required></label>
@@ -313,7 +314,7 @@
       <a class="gift-band" href="#/cadeau"><span class="gift-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="9" width="17" height="11" rx="2"/><path d="M3.5 13h17M12 9v11M12 9S10.5 4 8 4.5 7 9 12 9zM12 9s1.5-5 4-4.5S17 9 12 9z"/></svg></span><span><b>Pour Noël, offrez un ménage</b><span>Cartes cadeaux de 50 à 200 €, envoyées par e-mail</span></span><span class="gift-go">Offrir</span></a>
 
       <section class="offers" aria-labelledby="offersT">
-        <h2 id="offersT">Quatre prestations, un prix clair</h2>
+        <h2 id="offersT">Cinq prestations, un prix clair</h2>
         <div class="offer-grid">
           <article class="offer">
             <span class="offer-art">${ART.services.menage}</span>
@@ -344,6 +345,13 @@
             <ul><li>Postes de travail, sols, sanitaires, coin café</li><li>Avant l'ouverture ou après la fermeture</li><li>Chaque semaine avec la même intervenante, une facture par passage</li></ul>
             <button class="btn ghost full" data-book="bureau">Demander un passage</button>
             <a class="small" href="#/pro" style="text-align:center">Grands locaux, agences, syndics : devis</a>
+          </article>
+          <article class="offer offer-wide">
+            <span class="offer-art">${ART.services.jardin}</span>
+            <div><span class="pill ok">Nouveau</span><h3>Petit jardinage</h3>
+            <ul><li>Tonte, taille des haies et des arbustes, désherbage, feuilles</li><li>Avec votre matériel, par un intervenant qui aime le jardin</li></ul></div>
+            <div class="offer-wide-cta"><p class="offer-price"><b>${eu(P.jardin)} €</b> de l'heure</p>${sapOn() ? `<p class="small offer-credit">${afterCredit(P.jardin)}</p>` : ''}
+            <button class="btn ghost full" data-book="jardin">Réserver un jardinage</button></div>
           </article>
         </div>
         <p class="small muted offers-note">${CONFIG.franchiseTVA ? "Prix en Île-de-France, TVA non applicable (art. 293 B du CGI)." : `Prix TTC en Île-de-France (bureaux : ${eu(P.bureauHT)} € HT, soit ${eu(P.bureau)} € TTC).`} Matériel et produits apportés : +${eu(P.kit)} €. Dimanche et jours fériés : +${Math.round(P.sunday * 100)} %. Arrivée dans les 3 heures : +${Math.round(P.urgent * 100)} %.</p>
@@ -674,14 +682,14 @@
     const step1 = () => {
       const t = tasks();
       shell(`
-        <h1>Votre ménage</h1>
+        <h1>${draft.service === 'jardin' ? 'Votre jardinage' : 'Votre ménage'}</h1>
         ${homes.length ? `<label>Logement<select id="homeSel"><option value="">Autre adresse</option>${homes.map((h) => `<option value="${h.id}" ${draft.home_id === h.id ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</select></label>` : ''}
-        <div class="svc svc4">${['menage', 'grand', 'airbnb', 'bureau'].map((k) => `<button type="button" data-svc="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${SERVICE[k]}</b><span>${SERVICE_HINT[k]}</span></button>`).join('')}</div>
+        <div class="svc svc4">${['menage', 'grand', 'airbnb', 'bureau', 'jardin'].map((k) => `<button type="button" data-svc="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${SERVICE[k]}</b><span>${SERVICE_HINT[k]}</span></button>`).join('')}</div>
         ${draft.service === 'airbnb'
           ? `<fieldset class="box"><legend>Taille du logement</legend><div class="chips">${Object.keys(SIZE).map((k) => `<button type="button" data-size="${k}" aria-pressed="${draft.size === k}">${SIZE[k]}</button>`).join('')}</div></fieldset>`
           : `<label>Durée<select id="hours">${[2, 2.5, 3, 3.5, 4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${Number(draft.hours) === h ? 'selected' : ''}>${String(h).replace('.', ',')} h</option>`).join('')}</select></label>
-             <p class="small muted" style="margin:0">${draft.service === 'bureau' ? 'Repère : environ 1 h pour 80 m² de bureaux (6 à 8 postes), plus les sanitaires et le coin café.' : 'Repère : 2 h pour un studio, 3 h pour un 2 pièces, 4 h pour un 3 pièces.'}</p>
-             <label class="check"><input type="checkbox" id="kit" ${draft.kit ? 'checked' : ''}> Je n'ai pas de matériel : on apporte aspirateur et produits (+${String(PRICES().kit).replace('.', ',')} €)</label>
+             <p class="small muted" style="margin:0">${draft.service === 'bureau' ? 'Repère : environ 1 h pour 80 m² de bureaux (6 à 8 postes), plus les sanitaires et le coin café.' : draft.service === 'jardin' ? 'Repère : 2 h pour un petit jardin (tonte et désherbage), 3 à 4 h avec la taille des haies.' : 'Repère : 2 h pour un studio, 3 h pour un 2 pièces, 4 h pour un 3 pièces.'}</p>
+             ${draft.service === 'jardin' ? '<p class="small included-note">🌿 L\'intervenant utilise votre matériel : tondeuse, taille-haie, râteau et sacs à déchets verts. Petits travaux seulement (pas d\'élagage en hauteur ni d\'aménagement).</p>' : `<label class="check"><input type="checkbox" id="kit" ${draft.kit ? 'checked' : ''}> Je n'ai pas de matériel : on apporte aspirateur et produits (+${String(PRICES().kit).replace('.', ',')} €)</label>`}
              ${draft.service === 'grand' ? `<fieldset class="box"><legend>Fin de bail ?</legend>
                <p class="small muted" style="margin:0 0 8px">Choisissez la taille : la durée et la checklist de l'état des lieux sont réglées pour vous.</p>
                <div class="chips">${Object.entries(LEASE).map(([k, v]) => `<button type="button" data-lease="${k}" aria-pressed="${draft.lease === k}">${v.label} · ${String(v.hours).replace('.', ',')} h</button>`).join('')}</div></fieldset>` : ''}
@@ -699,7 +707,7 @@
         <div class="nav2"><a class="btn ghost" href="#/">Annuler</a><button class="btn primary" id="next">Continuer</button></div>`, 1);
       const hs = document.getElementById('homeSel');
       if (hs) hs.onchange = () => { const h = homes.find((x) => String(x.id) === hs.value); if (h) useHome(h); else draft.home_id = null; step1(); };
-      $app.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { draft.service = b.dataset.svc; if (draft.service === 'airbnb') draft.kit = false; draft.time = null; step1(); });
+      $app.querySelectorAll('[data-svc]').forEach((b) => b.onclick = () => { draft.service = b.dataset.svc; if (draft.service === 'airbnb' || draft.service === 'jardin') draft.kit = false; draft.time = null; step1(); });
       $app.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => { draft.size = b.dataset.size; draft.time = null; step1(); });
       const paintTotal = () => { const el = document.getElementById('totalHours'); if (!el) return; const ex = extrasFor(draft.service, draft.extras); const h = draftHours(draft); el.innerHTML = ex.length ? `Durée totale : <b>${String(h).replace('.', ',')} h</b> (${String(draft.hours).replace('.', ',')} h + ${String(h - Number(draft.hours)).replace('.', ',')} h d'options)` : ''; };
       paintTotal();
@@ -942,7 +950,7 @@
         if (b.series_id) series[b.series_id] = true;
         return `
         <article class="card">
-          <div class="row"><h3>${esc(label(b))}${b.series_id ? ' <span class="pill">Récurrent</span>' : ''}</h3>${livePill(b)}</div>
+          <div class="row"><h3>${esc(label(b))}${b.series_id ? ' <span class="pill">Récurrent</span>' : ''}${b.paused ? ' <span class="pill">En pause (vacances)</span>' : ''}</h3>${livePill(b)}</div>
           <p class="muted" style="margin:6px 0 0">${dateFr(b.date)} à ${esc(b.time)} · ${esc(b.address)} · ${esc(b.cp)} · <b>${b.payment_status === 'garantie' ? 'Gratuit (garantie)' : eur(b.total)}</b>${b.kit ? ' · matériel fourni' : ''}</p>
           ${b.payment_status === 'garantie' ? '<p class="small" style="margin:6px 0 0"><span class="pill ok">Retour gratuit</span> Nous revenons reprendre les points que vous avez signalés.</p>' : ''}
           ${b.status === 'attribuee' && b.on_way_at && !b.arrived_at ? `<p class="live-line"><span class="live-dot"></span>${esc((b.worker_name || '').split(' ')[0])} est en route${b.eta_at ? `, arrivée estimée vers ${hhmm(b.eta_at)}` : ''}.</p>` : ''}${b.status === 'attribuee' && b.arrived_at ? `<p class="live-line"><span class="live-dot"></span>${esc((b.worker_name || '').split(' ')[0])} est arrivé${GW(b.worker_gender).e} chez vous, le ménage va commencer.</p>` : ''}
@@ -957,11 +965,13 @@
           ${b.photos.length ? `<div class="photos">${b.photos.map((p) => `<figure><img src="/api/photos/${p.id}" alt="Photo ${p.kind === 'avant' ? 'avant' : 'après'} le ménage" loading="lazy"><figcaption>${p.kind === 'avant' ? 'Avant' : 'Après'}</figcaption></figure>`).join('')}</div>` : ''}
           <div class="bk-main">
             ${b.status !== 'annulee' ? `<button class="btn ghost" data-thread="${b.id}">💬 Messages${b.messages ? ` (${b.messages})` : ''}</button>` : ''}
+            ${['en_attente', 'proposee', 'attribuee'].includes(b.status) && hoursLeft(b) > 0 ? `<button class="btn ghost" data-agenda="${b.id}">📅 Ajouter à mon agenda</button>` : ''}
             ${b.paid || b.status === 'terminee' ? `<a class="btn ghost" href="/api/bookings/${b.id}/receipt" target="_blank" rel="noopener">🧾 Facture</a>` : ''}
             ${['en_cours', 'terminee'].includes(b.status) ? `<button class="btn ghost" data-report="${b.id}">⚠️ Signaler un problème</button>` : ''}
           </div>
           ${active || showStop ? `<div class="bk-more">
             ${active && hoursLeft(b) >= 24 ? `<button type="button" class="linkish" data-edit="${b.id}">Modifier la date ou l'heure</button>` : ''}
+            ${showStop ? `<button type="button" class="linkish" data-pause="${b.series_id}">Mettre en pause (vacances)</button>` : ''}
             ${showStop ? `<button type="button" class="linkish" data-stop="${b.series_id}">Arrêter la récurrence</button>` : ''}
             ${active ? `<button type="button" class="linkish danger-link" data-cancel="${b.id}">Annuler le ménage</button>` : ''}
           </div>` : ''}
@@ -1053,6 +1063,67 @@
       const refund = b && b.paid ? Math.max(0, Number(b.total) - retained) : 0;
       if (!confirm(retained ? `Annuler ce ménage ?\n\nIl a lieu dans moins de 24 h : ${eur(retained)} sont retenus.\nVous serez remboursé de ${eur(refund)}.` : `Annuler ce ménage ?\n\nL'annulation est gratuite${refund ? ` : vous serez remboursé de ${eur(refund)}` : ''}.`)) return;
       try { const r = await api('POST', `/api/bookings/${btn.dataset.cancel}/cancel`, {}); toast(r.message || 'Réservation annulée.'); route(); } catch (e) { toast(e.message); } });
+    // ---- ajouter le ménage à son agenda : iPhone / Outlook (.ics) ou Google Agenda ----
+    act('[data-agenda]', (btn) => {
+      const b = list.find((x) => String(x.id) === btn.dataset.agenda);
+      if (!b) return;
+      const stamp = (d, t) => `${d.replace(/-/g, '')}T${t.replace(':', '')}00`;
+      const endMin = Number(b.time.slice(0, 2)) * 60 + Number(b.time.slice(3, 5)) + Math.round(b.hours * 60);
+      const endT = `${String(Math.floor(endMin / 60) % 24).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+      const g = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${label(b)} Proprigo`)}&dates=${stamp(b.date, b.time)}/${stamp(b.date, endT)}&ctz=Europe/Paris&location=${encodeURIComponent(`${b.address}, ${b.cp}`)}&details=${encodeURIComponent(`Pensez aux clés ou au code d'accès. Suivi : ${location.origin}/#/mes-reservations`)}`;
+      const dlg = document.createElement('dialog');
+      dlg.className = 'push-ask';
+      dlg.setAttribute('aria-labelledby', 'agTitle');
+      dlg.innerHTML = `<div class="push-ask-bell" aria-hidden="true">📅</div><h2 id="agTitle">Ajouter à mon agenda</h2>
+        <p class="small muted" style="margin:0 0 16px">${dateFr(b.date)} à ${esc(b.time)}, avec un rappel la veille.</p>
+        <div class="stack"><a class="btn blue" href="/api/bookings/${b.id}/calendar.ics" download>Agenda iPhone, Mac ou Outlook</a>
+        <a class="btn ghost" href="${g}" target="_blank" rel="noopener">Google Agenda</a></div>
+        <button type="button" class="linkish" data-close>Fermer</button>`;
+      document.body.appendChild(dlg);
+      const close = () => { dlg.close(); dlg.remove(); };
+      dlg.addEventListener('cancel', close);
+      dlg.querySelector('[data-close]').onclick = close;
+      dlg.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setTimeout(close, 300)));
+      dlg.showModal();
+    });
+    // ---- mettre un ménage régulier en pause pendant les vacances ----
+    act('[data-pause]', (btn) => {
+      const sid = btn.dataset.pause;
+      const upcoming = list.filter((x) => String(x.series_id) === sid && ['en_attente', 'proposee', 'attribuee'].includes(x.status) && hoursLeft(x) >= 24).sort((a, c) => (a.date + a.time).localeCompare(c.date + c.time));
+      if (!upcoming.length) { toast('Aucun ménage à venir à mettre en pause (les ménages de moins de 24 h ne peuvent plus être retirés).'); return; }
+      const first = upcoming[0].date;
+      const plus = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+      const dlg = document.createElement('dialog');
+      dlg.className = 'push-ask';
+      dlg.setAttribute('aria-labelledby', 'pzTitle');
+      dlg.innerHTML = `<div class="push-ask-bell" aria-hidden="true">🌴</div><h2 id="pzTitle">Mettre en pause</h2>
+        <p class="small muted" style="margin:0 0 12px">Les ménages de la période sont retirés et remboursés. Votre ménage régulier reprend ensuite, avec le même intervenant.</p>
+        <form class="stack" id="pauseForm" style="text-align:left">
+          <div class="row" style="gap:10px"><label style="flex:1">Du<input type="date" name="from" value="${first}" min="${first}" required></label>
+          <label style="flex:1">Au<input type="date" name="to" value="${plus(first, 13)}" min="${first}" max="${plus(first, 92)}" required></label></div>
+          <p class="small" id="pauseCount" style="margin:0"></p>
+          <button class="btn blue">Mettre en pause</button>
+        </form>
+        <button type="button" class="linkish" data-close>Annuler</button>`;
+      document.body.appendChild(dlg);
+      const close = () => { dlg.close(); dlg.remove(); };
+      dlg.addEventListener('cancel', close);
+      dlg.querySelector('[data-close]').onclick = close;
+      const f = dlg.querySelector('#pauseForm');
+      const count = () => {
+        const n = upcoming.filter((x) => x.date >= f.from.value && x.date <= f.to.value);
+        dlg.querySelector('#pauseCount').textContent = n.length ? `${n.length} ménage${n.length > 1 ? 's' : ''} retiré${n.length > 1 ? 's' : ''} : ${n.map((x) => dateFr(x.date)).join(', ').replace(/\.$/, '')}.` : 'Aucun ménage prévu pendant ces dates.';
+      };
+      f.from.onchange = () => { f.to.min = f.from.value; if (f.to.value < f.from.value) f.to.value = f.from.value; f.to.max = plus(f.from.value, 92); count(); };
+      f.to.onchange = count;
+      count();
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const b2 = f.querySelector('button'); b2.disabled = true;
+        try { const r = await api('POST', `/api/series/${sid}/pause`, { from: f.from.value, to: f.to.value }); close(); toast(r.message); route(); } catch (err) { b2.disabled = false; toast(err.message); }
+      };
+      dlg.showModal();
+    });
     act('[data-stop]', async (btn) => { try { const r = await api('POST', `/api/series/${btn.dataset.stop}/stop`, {}); toast(r.message); route(); } catch (e) { toast(e.message); } });
     $app.querySelectorAll('[data-rate]').forEach((btn) => btn.onclick = () => pickStars(btn));
     $app.querySelectorAll('.stars').forEach((box) => { const five = box.querySelector('[data-stars="5"]'); if (five && !box.querySelector('.on')) pickStars(five, true); }); // 5 étoiles proposées, rien n'est envoyé sans le bouton
@@ -1216,7 +1287,7 @@
       <p class="small muted wk-note" style="margin:8px 0 0">Zone claire : vos disponibilités. Les missions et propositions apparaissent dans la journée.</p>
       <div class="wk-cal" id="wkCal"></div>`;
     // téléphone : la semaine en pastilles, une icône par type de ménage, puis le détail du jour touché
-    const ICON = { menage: '🏠', airbnb: '🧳', grand: '🧽', bureau: '🏢' };
+    const ICON = { menage: '🏠', airbnb: '🧳', grand: '🧽', bureau: '🏢', jardin: '🌿' };
     const initial = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'narrow', timeZone: 'UTC' });
     const pick = () => (w.days.find((d) => d.date === weekPick) || w.days.find((d) => d.today) || w.days.find((d) => d.items.length) || w.days[0]);
     const paintCal = () => {
@@ -1824,6 +1895,7 @@
         const w = d.worker;
         dlg.innerHTML = `<div class="dlg-head"><h2>${esc(w.name)}</h2><button class="btn ghost" data-close aria-label="Fermer">✕</button></div>
           <p class="muted small">${w.statut === 'S' ? 'Salariée' : `Indépendante · ${eur(w.rate)}/h`} · ${esc(w.cp)}${w.email ? ` · ${esc(w.email)}` : ''}${w.phone ? ` · ${esc(w.phone)}` : ''}${w.languages ? ` · parle ${esc(w.languages)}` : ''}</p>
+          <label class="check small"><input type="checkbox" data-jardin="${w.user_id}" ${w.jardin ? 'checked' : ''}> 🌿 Jardinage</label>
           <label class="small gender-pick">Accord<select data-gender="${w.user_id}"><option value="f"${w.gender === 'h' ? '' : ' selected'}>Femme · intervenante</option><option value="h"${w.gender === 'h' ? ' selected' : ''}>Homme · intervenant</option></select></label>
           ${w.statut === 'I' && owner ? `<form class="row rate-form" style="justify-content:flex-start;gap:8px;align-items:end;margin:6px 0 10px"><label class="small">Tarif horaire<input name="rate" type="number" min="15" max="40" step="0.5" value="${w.rate}" style="width:110px"></label><button class="btn ghost small-btn">Changer le tarif</button><span class="small muted">Uniquement avec son accord : elle est prévenue par e-mail.</span></form>` : ''}
           <div class="gain-grid"><div class="gain"><span>Missions</span><b>${d.stats.missions}</b><small>${String(d.stats.heures).replace('.', ',')} h</small></div><div class="gain"><span>Note</span><b>${d.stats.note ? String(d.stats.note).replace('.', ',') + ' / 5' : '–'}</b><small>${d.stats.avis} avis</small></div><div class="gain"><span>Refus · problèmes</span><b>${d.stats.refus} · ${d.stats.problemes}</b></div></div>
@@ -1933,6 +2005,7 @@
         catch (err) { const m = document.getElementById('resetMsg'); m.className = 'msg err'; m.textContent = err.message; }
       };
     }).catch(() => {});
+    $app.querySelectorAll('[data-jardin]').forEach((c) => c.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${c.dataset.jardin}/skills`, { jardin: c.checked }); toast(r.message); } catch (e) { c.checked = !c.checked; toast(e.message); } });
     $app.querySelectorAll('[data-gender]').forEach((sel) => sel.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${sel.dataset.gender}/gender`, { gender: sel.value }); toast(r.message); } catch (e) { toast(e.message); } });
     const od = document.getElementById('openDevis');
     if (od) od.onclick = () => openQuotes();
@@ -2196,6 +2269,7 @@
         const zone = (z, title) => `<fieldset class="price-zone"><legend>${title}</legend>
           <label>Ménage à domicile (€ TTC / h)${num(`${z}.menage`, st.grid[z].menage, '0.5')}</label>
           <label>Grand nettoyage (€ TTC / h)${num(`${z}.grand`, st.grid[z].grand, '0.5')}</label>
+          <label>Jardinage (€ TTC / h, TVA 20 %)${num(`${z}.jardin`, st.grid[z].jardin ?? (z === 'IDF' ? 42 : 38), '0.5')}</label>
           <label>Bureaux (€ TTC / h) <span class="muted small" data-ht="${z}"></span>${num(`${z}.bureau`, st.grid[z].bureau, '0.5')}</label>
           ${['studio', 'T2', 'T3', 'maison'].map((k) => `<label>Airbnb ${k === 'T2' ? '2 pièces' : k === 'T3' ? '3 pièces' : k === 'studio' ? 'studio' : 'maison'} (€ le forfait)${num(`${z}.airbnb.${k}`, st.grid[z].airbnb[k], '1')}</label>`).join('')}</fieldset>`;
         const others = st.openDepts.filter((x) => !d.idfDepts.includes(x));
@@ -2224,7 +2298,7 @@
         f.onsubmit = async (e) => {
           e.preventDefault();
           const v = (n) => Number(f.elements[n].value);
-          const grid = (z) => ({ menage: v(`${z}.menage`), grand: v(`${z}.grand`), bureau: v(`${z}.bureau`), airbnb: { studio: v(`${z}.airbnb.studio`), T2: v(`${z}.airbnb.T2`), T3: v(`${z}.airbnb.T3`), maison: v(`${z}.airbnb.maison`) } });
+          const grid = (z) => ({ menage: v(`${z}.menage`), grand: v(`${z}.grand`), bureau: v(`${z}.bureau`), jardin: v(`${z}.jardin`), airbnb: { studio: v(`${z}.airbnb.studio`), T2: v(`${z}.airbnb.T2`), T3: v(`${z}.airbnb.T3`), maison: v(`${z}.airbnb.maison`) } });
           const depts = [...f.querySelectorAll('[name="dept"]:checked')].map((x) => x.value).concat(f.otherDepts.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean));
           const err = document.getElementById('priceErr'); err.textContent = '';
           try {
@@ -2751,6 +2825,7 @@
       ${me.role === 'client' && sapOn() ? `<section class="card stack" data-o="7"><h2>Ne payer que 50 % ?</h2>
         <p class="small muted">Avec l'avance immédiate de l'URSSAF, le crédit d'impôt est déduit directement : vous ne payez que la moitié du ménage à domicile. Proprigo prépare ce service.</p>
         <label class="check"><input type="checkbox" id="wantAvance" ${me.wants_avance ? 'checked' : ''}> Prévenez-moi dès que c'est disponible</label></section>` : ''}
+      ${me.role === 'intervenante' ? '<section class="card stack" data-o="3" id="skillsBox"></section>' : ''}
       ${me.role === 'intervenante' ? `<section class="card stack" data-o="3" id="ibanBox"><h2>🏦 Mon compte bancaire</h2><p class="small muted">Chargement…</p></section>` : ''}
       ${me.role === 'intervenante' ? `<section class="card stack" data-o="2">
         <h2>Ma présentation aux clients</h2>
@@ -2830,6 +2905,13 @@
     }
     const rd = document.getElementById('redeem2');
     if (rd) rd.onsubmit = async (e) => { e.preventDefault(); try { const r = await api('POST', '/api/gifts/redeem', { code: rd.code.value }); toast(r.message); document.getElementById('myCredit').textContent = eur(r.credit); rd.reset(); } catch (err) { toast(err.message); } };
+    const skillsBox = document.getElementById('skillsBox');
+    if (skillsBox) api('GET', '/api/worker/skills').then((sk) => {
+      skillsBox.innerHTML = `<h2>🌿 Mes prestations</h2>
+        <p class="small muted">Le ménage est toujours proposé. Le jardinage seulement si vous le souhaitez.</p>
+        <label class="check"><input type="checkbox" id="skJardin" ${sk.jardin ? 'checked' : ''}> J'accepte aussi le petit jardinage : tonte, taille des haies, désherbage, feuilles (avec le matériel du client)</label>`;
+      document.getElementById('skJardin').onchange = async (e) => { try { const r = await api('POST', '/api/worker/skills', { jardin: e.target.checked }); toast(r.message); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); } };
+    }).catch(() => {});
     const ibanBox = document.getElementById('ibanBox');
     if (ibanBox) api('GET', '/api/worker/iban').then((ib) => {
       ibanBox.innerHTML = `<h2>🏦 Mon compte bancaire</h2>
@@ -2970,7 +3052,7 @@
 
   views['cgv'] = () => page('Conditions générales de vente', `${DRAFT_NOTE}
     <h2>1. Objet</h2><p>Les présentes conditions encadrent les prestations de ménage réservées sur Proprigo par des particuliers et des professionnels (entreprises, syndics, agences immobilières, hôtes et conciergeries), exploité par [RAISON SOCIALE], [FORME JURIDIQUE] au capital de [MONTANT], immatriculée sous le numéro [SIREN], siège : [ADRESSE].</p>
-    <h2>2. Prestations</h2><p>Ménage à domicile à l'heure, grand nettoyage, ménage de logement de location courte durée au forfait (ménage et linge). Les tâches prévues figurent dans la checklist de la réservation. Les prestations sont réalisées par des intervenantes salariées de Proprigo ou des intervenantes indépendantes sélectionnées.</p>
+    <h2>2. Prestations</h2><p>Ménage à domicile à l'heure, grand nettoyage, ménage de logement de location courte durée au forfait (ménage et linge), petits travaux de jardinage à l'heure (tonte, taille de haies et d'arbustes, désherbage, ramassage des feuilles, avec le matériel du client ; hors élagage en hauteur et aménagement paysager). Les tâches prévues figurent dans la checklist de la réservation. Les prestations sont réalisées par des intervenantes salariées de Proprigo ou des intervenantes indépendantes sélectionnées.</p>
     <h2>3. Prix</h2><p>Les prix sont indiqués en euros toutes taxes comprises avant la réservation. Suppléments : dimanche et jours fériés +${pct(PRICES().sunday)}, intervention urgente (arrivée dans les 3 heures) +${pct(PRICES().urgent)}, matériel et produits fournis +${String(PRICES().kit).replace('.', ',')} €. [Le crédit d'impôt de 50 % s'applique aux services à la personne selon les conditions légales, une fois la déclaration de l'entreprise effectuée.]</p>
     <h2>4. Réservation et paiement</h2><p>Le client paie via Stripe avant l'intervention. Le créneau demandé reste soumis à l'attribution d'une intervenante par PROPRIGO. Le client est informé après attribution. Si aucune intervenante ne peut être trouvée, PROPRIGO annule la prestation et rembourse intégralement le paiement. Le client s'engage à donner une adresse exacte et l'accès au logement à l'heure prévue.</p>
     <h2>4 bis. Clients professionnels</h2><p>Pour un professionnel, la prestation fait l'objet d'un devis daté et numéroté, valable 30 jours, accepté en ligne (bon pour accord). Le paiement se fait par carte avant chaque passage, ou, si le devis le prévoit, en fin de mois : un relevé récapitule les factures des passages réalisés (une facture par passage). Il est réglé par prélèvement SEPA, selon le mandat signé par le client sur la page sécurisée de notre prestataire de paiement Stripe, ou par virement à 30 jours. Le client est informé du montant et de la date du prélèvement par le relevé envoyé par e-mail, au moins deux jours avant. Tout retard de paiement entraîne des pénalités au taux égal à trois fois le taux d'intérêt légal et une indemnité forfaitaire de 40 € pour frais de recouvrement (article L441-10 du Code de commerce). Un prélèvement rejeté peut être représenté une fois ; à défaut, Proprigo peut suspendre les passages à venir.</p>

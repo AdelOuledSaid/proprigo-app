@@ -200,7 +200,7 @@ test('comptable : factures et avoirs du mois en CSV et en impression groupée', 
     await claire('GET', `/api/bookings/${b1}/receipt`); await claire('GET', `/api/bookings/${b2}/receipt`);
     a.db.prepare("UPDATE bookings SET payment_status = 'a_rembourser', refund_amount = 20 WHERE id = ?").run(b2);
     await admin('POST', `/api/admin/bookings/${b2}/refunded`, {});
-    const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+    const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(clock).slice(0, 7); // le mois de l'horloge de l'appli, pas celui du jour où le test tourne
     const csv = await admin('GET', `/api/admin/invoices.csv?month=${month}`);
     assert.equal(csv.status, 200);
     const rows = csv.data.trim().split('\r\n');

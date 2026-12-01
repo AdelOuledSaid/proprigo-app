@@ -8,15 +8,16 @@ const OPEN_ZONES = ['IDF']; // (ancien réglage, gardé pour compatibilité) : v
 const OPEN_DEPTS = [...IDF_DEPTS];
 
 const GRID = {
-  IDF: { menage: 36, grand: 44, bureau: 43.2, airbnb: { studio: 99, T2: 125, T3: 152, maison: 205 } },
-  FR: { menage: 34, grand: 40, bureau: 40.8, airbnb: { studio: 93, T2: 121, T3: 146, maison: 195 } },
+  IDF: { menage: 36, grand: 44, bureau: 43.2, jardin: 42, airbnb: { studio: 99, T2: 125, T3: 152, maison: 205 } },
+  FR: { menage: 34, grand: 40, bureau: 40.8, jardin: 38, airbnb: { studio: 93, T2: 121, T3: 146, maison: 195 } },
 };
 const AIRBNB_HOURS = { studio: 2, T2: 2.5, T3: 3, maison: 4 };
 const SIZE_LABEL = { studio: 'Studio', T2: 'T2', T3: 'T3', maison: 'Maison' };
 // Suppléments et remises : modifiables depuis l'admin. Les objets sont modifiés sur place,
 // pour que tout le code qui les lit voie les nouvelles valeurs.
 const RATES = { sunday: 0.20, urgent: 0.25, kit: 15, subscription: 0.10 };
-const SERVICES = ['menage', 'grand', 'airbnb', 'bureau'];
+const SERVICES = ['menage', 'grand', 'airbnb', 'bureau', 'jardin'];
+const HOURLY = ['menage', 'grand', 'bureau', 'jardin']; // prestations à l'heure
 // Options d'un ménage à domicile ou d'un grand nettoyage : du temps en plus, au tarif de l'heure.
 const EXTRAS = {
   repassage: { label: 'Repassage', hours: 1, task: 'Repassage du linge propre (environ 1 h)' },
@@ -28,6 +29,10 @@ const EXTRAS = {
 // Déjà compris dans le grand nettoyage : jamais facturés en option en plus.
 const INCLUDED = { grand: ['vitres', 'four', 'frigo'] };
 const PRO_SERVICES = ['airbnb', 'bureau']; // facturés à des professionnels : TVA à 20 %, pas de crédit d'impôt
+// Taux de TVA d'une prestation : 20 % pour les professionnels et pour les petits travaux de jardinage (même déclarés services à la personne), 10 % pour le ménage à domicile.
+const TVA_NORMAL = [...PRO_SERVICES, 'jardin'];
+const tvaFor = (service) => (TVA_NORMAL.includes(service) ? COSTS.tvaPro : COSTS.tvaParticulier);
+const SERVICE_LABEL = { menage: 'Ménage', grand: 'Grand nettoyage', bureau: 'Nettoyage de bureaux', jardin: 'Jardinage', airbnb: 'Ménage Airbnb' };
 const MIN_HOURS = 2;
 const MAX_HOURS = 8;
 
@@ -132,15 +137,15 @@ function quote(input, now = new Date()) {
       base = g.airbnb[input.size];
       label = `Forfait Airbnb ${SIZE_LABEL[input.size]} (ménage + linge)`;
     }
-  } else if (service === 'menage' || service === 'grand' || service === 'bureau') {
+  } else if (HOURLY.includes(service)) {
     hours = Number(input.hours);
     if (!Number.isInteger(hours * 2) || hours < MIN_HOURS || hours > MAX_HOURS) {
       errors.push(`Durée entre ${MIN_HOURS} h et ${MAX_HOURS} h, par demi-heure.`);
     } else {
       const rate = g[service];
       base = hours * rate;
-      label = `${{ grand: 'Grand nettoyage', bureau: 'Nettoyage de bureaux' }[service] || 'Ménage'} ${String(hours).replace('.', ',')} h × ${rate} €`;
-      if (service !== 'bureau') {
+      label = `${SERVICE_LABEL[service]} ${String(hours).replace('.', ',')} h × ${rate} €`;
+      if (service === 'menage' || service === 'grand') {
         for (const k of [...new Set(Array.isArray(input.extras) ? input.extras : [])]) {
           if (!EXTRAS[k] || (INCLUDED[service] || []).includes(k)) continue;
           extras.push(k);
@@ -186,6 +191,7 @@ function quote(input, now = new Date()) {
     total = Math.round(base * (1 + rate));
     if (input.kit) {
       if (service === 'airbnb') errors.push("L'option matériel n'existe pas pour Airbnb : le matériel reste dans le logement.");
+      else if (service === 'jardin') errors.push("Pour le jardinage, l'intervenant utilise le matériel du client (tondeuse, taille-haie, sacs).");
       else {
         total += RATES.kit;
         lines.push({ label: 'Matériel et produits fournis', amount: RATES.kit });
@@ -210,7 +216,7 @@ function quote(input, now = new Date()) {
 
 /** Marge estimée d'une réservation, avec les mêmes formules que le tableau. */
 function estimateMargin(b, worker) {
-  const tva = PRO_SERVICES.includes(b.service) ? COSTS.tvaPro : COSTS.tvaParticulier;
+  const tva = tvaFor(b.service);
   const ht = b.total / (1 + tva);
   const frais = b.total * COSTS.paiementPct + COSTS.paiementFixe + (b.kit ? COSTS.kitCout : COSTS.produits);
   const hourCost = worker && worker.statut === 'I' && worker.rate ? worker.rate : COSTS.salarieeParHeureFacturee;
@@ -236,6 +242,7 @@ function validateSettings(st) {
     num(g.menage, 15, 150, `Ménage à domicile (${where}), prix de l'heure`);
     num(g.grand, 15, 150, `Grand nettoyage (${where}), prix de l'heure`);
     num(g.bureau, 15, 150, `Bureaux (${where}), prix TTC de l'heure`);
+    num(g.jardin, 15, 150, `Jardinage (${where}), prix de l'heure`);
     for (const k of Object.keys(AIRBNB_HOURS)) num(g.airbnb && g.airbnb[k], 40, 600, `Airbnb ${SIZE_LABEL[k]} (${where})`);
   }
   num(st.sunday, 0, 1, 'Supplément dimanche et férié');
@@ -248,9 +255,9 @@ function validateSettings(st) {
   // Jamais à perte : le prix HT de l'heure doit couvrir le coût d'une heure salariée.
   for (const z of ['IDF', 'FR']) {
     const g = st.grid[z];
-    for (const svc of ['menage', 'grand', 'bureau']) {
-      const ht = g[svc] / (1 + (PRO_SERVICES.includes(svc) ? COSTS.tvaPro : COSTS.tvaParticulier));
-      if (ht * (1 - st.subscription) < COSTS.salarieeParHeureFacturee) errors.push(`${{ menage: 'Ménage', grand: 'Grand nettoyage', bureau: 'Bureaux' }[svc]} (${z === 'IDF' ? 'Île-de-France' : 'hors IDF'}) : ${g[svc]} € TTC ne couvre pas le coût d'une heure (${COSTS.salarieeParHeureFacturee} € HT), remise abonnement comprise.`);
+    for (const svc of ['menage', 'grand', 'bureau', 'jardin']) {
+      const ht = g[svc] / (1 + tvaFor(svc));
+      if (ht * (1 - st.subscription) < COSTS.salarieeParHeureFacturee) errors.push(`${{ menage: 'Ménage', grand: 'Grand nettoyage', bureau: 'Bureaux', jardin: 'Jardinage' }[svc]} (${z === 'IDF' ? 'Île-de-France' : 'hors IDF'}) : ${g[svc]} € TTC ne couvre pas le coût d'une heure (${COSTS.salarieeParHeureFacturee} € HT), remise abonnement comprise.`);
     }
     for (const k of Object.keys(AIRBNB_HOURS)) {
       const margin = estimateMargin({ service: 'airbnb', size: k, total: g.airbnb[k], hours: AIRBNB_HOURS[k], kit: 0 });
@@ -263,7 +270,7 @@ function validateSettings(st) {
 function applySettings(st) {
   for (const z of ['IDF', 'FR']) {
     const g = st.grid[z];
-    Object.assign(GRID[z], { menage: g.menage, grand: g.grand, bureau: g.bureau });
+    Object.assign(GRID[z], { menage: g.menage, grand: g.grand, bureau: g.bureau, jardin: g.jardin ?? GRID[z].jardin });
     Object.assign(GRID[z].airbnb, g.airbnb);
   }
   Object.assign(RATES, { sunday: st.sunday, urgent: st.urgent, kit: st.kit, subscription: st.subscription });
@@ -272,11 +279,11 @@ function applySettings(st) {
 /** Prix affichés sur le site (accueil, pages de services). */
 function publicPrices() {
   const g = GRID.IDF;
-  return { menage: g.menage, grand: g.grand, bureau: g.bureau, bureauHT: Math.round((g.bureau / (1 + COSTS.tvaPro)) * 100) / 100, airbnb: { ...g.airbnb },
+  return { menage: g.menage, grand: g.grand, bureau: g.bureau, jardin: g.jardin, bureauHT: Math.round((g.bureau / (1 + COSTS.tvaPro)) * 100) / 100, airbnb: { ...g.airbnb },
     kit: RATES.kit, sunday: RATES.sunday, urgent: RATES.urgent, subscription: RATES.subscription };
 }
 
-module.exports = { INCLUDED,
+module.exports = { INCLUDED, HOURLY, tvaFor, SERVICE_LABEL, TVA_NORMAL,
   SERVICES, PRO_SERVICES, EXTRAS, RATES,
   GRID, AIRBNB_HOURS, SIZE_LABEL, IDF_DEPTS, OPEN_ZONES, OPEN_DEPTS, COSTS,
   get KIT_PRICE() { return RATES.kit; }, get SUBSCRIPTION_RATE() { return RATES.subscription; },
