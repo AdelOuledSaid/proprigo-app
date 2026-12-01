@@ -13,6 +13,7 @@ const MAX_PER_DAY = 3;
 const MAX_HOURS_PER_DAY = 10; // durée maximale de travail sur une journée (Code du travail), trajets non compris
 const MAX_DISTANCE = 25; // en km : au-delà, pas le même secteur
 const TRAVEL_MIN = 30; // temps de trajet minimum entre deux missions
+const MAX_HOP = 10; // en km : en automatique, pas deux ménages à la suite à plus de 10 km l'un de l'autre (l'admin peut passer outre)
 // « HH:MM » → minutes depuis minuit ; NaN si le format ou l'heure est invalide (jamais de comparaison faussée)
 const toMin = (t) => { const m = /^([01]\d|2[0-3]):([0-5]\d)/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 
@@ -57,7 +58,7 @@ function isActive(w) {
 // réglages des niveaux lus une seule fois par calcul
 const cfgCache = new WeakMap();
 const cfgFor = (db, key) => { if (!cfgCache.has(key)) cfgCache.set(key, tiers.settings(db)); return cfgCache.get(key); };
-function candidates(db, booking, { withRefused = false } = {}) {
+function candidates(db, booking, { withRefused = false, anyDistance = false } = {}) {
   const refused = new Set(db.prepare("SELECT worker_id FROM offers WHERE booking_id = ? AND state = 'refused'").all(booking.id).map((r) => r.worker_id));
   // pas de nouvelle mission si une pièce obligatoire a expiré (titre de séjour, attestation URSSAF…)
   const workers = db.prepare('SELECT w.*, u.name FROM workers w JOIN users u ON u.id = w.user_id WHERE w.absent = 0 AND COALESCE(w.docs_expired, 0) = 0').all();
@@ -80,7 +81,7 @@ function candidates(db, booking, { withRefused = false } = {}) {
   };
   // libre si elle a moins de 3 missions ce jour-là et aucune qui chevauche celle-ci (trajet compris)
   const isFree = (w) => {
-    const day = sameDay.all(booking.date, booking.id, w.user_id, w.user_id);
+    const day = w.day;
     if (day.length >= MAX_PER_DAY) return false;
     // pas plus de 10 h de travail dans la journée, cette mission comprise
     if (day.reduce((t, o) => t + o.hours, 0) + booking.hours > MAX_HOURS_PER_DAY) return false;
@@ -96,18 +97,61 @@ function candidates(db, booking, { withRefused = false } = {}) {
     .filter((w) => (booking.service === 'jardin' ? w.jardin === 1 : w.menage !== 0)) // chacun reçoit seulement les missions de son métier : ménage, jardinage ou les deux
     .map((w) => ({ ...w, refused: refused.has(w.user_id) }))
     .filter(isAvailable)
+    .map((w) => ({ ...w, day: sameDay.all(booking.date, booking.id, w.user_id, w.user_id) }))
     .filter(isFree)
-    .map((w) => ({ ...w, d: distance(w.cp, booking.cp) }))
-    .filter((w) => w.d < MAX_DISTANCE)
+    // distance qui compte vraiment : depuis le ménage juste avant (ou jusqu'au ménage juste après) le même jour ;
+    // sans autre ménage ce jour-là, depuis chez elle
+    .map((w) => {
+      const before = w.day.filter((o) => toMin(o.time) + o.hours * 60 <= start).sort((a, b) => toMin(b.time) - toMin(a.time))[0];
+      const after = w.day.filter((o) => toMin(o.time) >= end).sort((a, b) => toMin(a.time) - toMin(b.time))[0];
+      const dHome = distance(w.cp, booking.cp);
+      const hops = [before && { d: distance(before.cp, booking.cp), o: before, k: 'avant' }, after && { d: distance(booking.cp, after.cp), o: after, k: 'après' }].filter(Boolean);
+      const near = hops.sort((a, b) => a.d - b.d)[0];
+      const hop = hops.length ? Math.max(...hops.map((h) => h.d)) : 0;
+      return { ...w, dHome, hop, near: near ? { d: near.d, time: near.o.time, cp: near.o.cp, when: near.k } : null, d: near ? near.d : dHome };
+    })
+    .filter((w) => anyDistance || (w.dHome < MAX_DISTANCE && w.hop <= MAX_HOP))
     // à distance comparable, priorité aux niveaux Or puis Platine (quelques km d'avance seulement)
     .map((w, _i, all) => ({ ...w, rank: tiers.rankFor(db, w.user_id, cfgFor(db, all)) }))
     .sort((x, y) => (x.d - x.rank * tiers.PRIORITY_KM) - (y.d - y.rank * tiers.PRIORITY_KM) || x.d - y.d);
 }
 
-function assign(db, bookingId) {
+/** Attribution manuelle (interrupteur de l'admin) : l'appli ne propose plus rien toute seule. */
+function manualMode(db) {
+  try { const r = db.prepare("SELECT value FROM settings WHERE key = 'attribution'").get(); return Boolean(r && JSON.parse(r.value).manual); } catch { return false; }
+}
+
+/** Prévient l'équipe une seule fois par réservation : à elle de choisir l'intervenante. */
+function alertManual(db, b) {
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS unassigned_alerts (booking_id INTEGER NOT NULL, level TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime(\'now\')), PRIMARY KEY (booking_id, level))');
+    if (!db.prepare("INSERT OR IGNORE INTO unassigned_alerts (booking_id, level) VALUES (?, 'manuel')").run(b.id).changes) return;
+  } catch { return; }
+  const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all();
+  const lines = [`${frDate(b.date)} à ${b.time}, code postal ${b.cp}, ${b.hours} h (réservation n° ${b.id}).`,
+    'Attribution manuelle activée : choisissez l\'intervenante dans l\'administration, onglet « À traiter ».'];
+  for (const a of admins) {
+    mailer.send(a.email, `Nouvelle réservation à attribuer (n° ${b.id})`, 'Une réservation attend votre choix d\'intervenante', lines, { label: 'Choisir l\'intervenante', path: '/#/admin' });
+    push(db, a.id, { title: 'Réservation à attribuer', body: `N° ${b.id} · ${frDate(b.date)} ${b.time} · ${b.cp}`, url: '/#/admin', tag: `a-attribuer-${b.id}` });
+  }
+  logEvent(db, `Réservation n° ${b.id} : en attente de votre choix d'intervenante (attribution manuelle).`);
+}
+
+function assign(db, bookingId, { force = false } = {}) {
   const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!b) throw new Error('Réservation introuvable');
   if (b.payment_status === 'en_attente_paiement' || b.payment_status === 'paiement_echoue') return { status: 'en_attente', payment_pending: true };
+  if (!force && manualMode(db)) {
+    // seule exception : un ménage récurrent garde son intervenante salariée habituelle si elle est libre
+    const s = b.series_id ? db.prepare('SELECT worker_id FROM series WHERE id = ?').get(b.series_id) : null;
+    const usual = s && s.worker_id && candidates(db, b).find((w) => w.user_id === s.worker_id && w.statut === 'S');
+    if (!usual) {
+      const open = db.prepare("SELECT COUNT(*) AS n FROM offers WHERE booking_id = ? AND state = 'offered'").get(b.id).n;
+      if (b.status === 'proposee' && !open) db.prepare("UPDATE bookings SET status = 'en_attente', worker_id = NULL WHERE id = ?").run(b.id);
+      if (['en_attente', 'proposee'].includes(b.status) && !open) alertManual(db, b);
+      return { status: b.status === 'proposee' && !open ? 'en_attente' : b.status, manual: true };
+    }
+  }
   db.prepare("DELETE FROM offers WHERE booking_id = ? AND state = 'offered'").run(b.id);
   const r = pickAndAssign(db, b);
   // même intervenante qu'avant : rien n'a changé, on ne prévient personne une seconde fois
@@ -297,7 +341,7 @@ function assignTo(db, bookingId, workerId) {
   const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookingId);
   if (!b || !['en_attente', 'proposee', 'attribuee'].includes(b.status)) return { error: 'Réservation non modifiable.' };
   if (b.payment_status === 'en_attente_paiement' || b.payment_status === 'paiement_echoue') return { error: 'Paiement requis avant attribution.' };
-  const w = candidates(db, b, { withRefused: true }).find((x) => x.user_id === workerId);
+  const w = candidates(db, b, { withRefused: true, anyDistance: true }).find((x) => x.user_id === workerId);
   if (!w) return { error: "Cette intervenante n'est pas disponible à cette heure-là." };
   db.prepare("DELETE FROM offers WHERE booking_id = ? AND state = 'offered'").run(b.id);
   if (w.statut === 'S') {
@@ -321,4 +365,4 @@ function retryPending(db) {
 }
 
 module.exports = { setPushHook, requestSlots,
-  travelMinutes, frDate, tellWorkers, notify, preferredIds, slotsFor, firstName, freeSlots, toMin, assign, assignTo, retryPending, accept, refuse, candidates, proximity, distance, isActive, MAX_PER_DAY, MAX_HOURS_PER_DAY };
+  travelMinutes, frDate, tellWorkers, manualMode, MAX_HOP, notify, preferredIds, slotsFor, firstName, freeSlots, toMin, assign, assignTo, retryPending, accept, refuse, candidates, proximity, distance, isActive, MAX_PER_DAY, MAX_HOURS_PER_DAY };

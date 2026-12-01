@@ -281,3 +281,13 @@ Corrigé :
 - Le jour choisi est un rond bleu avec son numéro (plus d'icône ni de carte « Choisissez l'heure plus bas ») ; les jours où le client a déjà un ménage gardent leur icône, et une petite ligne « Déjà prévu ce jour-là » s'affiche si besoin.
 - En bas du cadre, un récapitulatif : « ✓ Ménage le jeudi 3 décembre à 10:00 ».
 - Heures sur 4 colonnes au lieu de 3 : la liste est plus courte.
+
+## v1.18.0 — Attribution manuelle et vraie distance entre deux ménages
+
+- Admin, onglet « À traiter » : interrupteur « Attribution des ménages » Automatique / Manuelle (responsable seulement).
+  - Manuelle : l'appli ne propose plus rien toute seule. Chaque nouvelle réservation payée envoie une alerte (e-mail + notification) une seule fois, et apparaît dans « À traiter » quelle que soit sa date. Exception : un ménage récurrent garde son intervenante salariée habituelle si elle est libre.
+  - « Choix automatique » dans la liste fonctionne toujours, à la demande.
+  - Retour en Automatique : les réservations en attente sont proposées tout de suite.
+- Aucune réservation perdue à cause de la distance : le client réserve partout en Île-de-France ; dans l'admin, la liste montre toutes les intervenantes libres, même loin, de la plus proche à la plus éloignée (sans alerte ⚠️ : la distance écrite suffit).
+- Distance corrigée : elle se calcule depuis le ménage d'avant (ou jusqu'au ménage d'après) le même jour ; sans autre ménage ce jour-là, depuis chez l'intervenante. La liste de l'admin l'écrit : « 3 km de son ménage de 10:00 (75011) » ou « 2 km de chez elle ».
+- En automatique : pas d'enchaînement à plus de 10 km d'un ménage à l'autre (en plus des 25 km maximum depuis chez elle).

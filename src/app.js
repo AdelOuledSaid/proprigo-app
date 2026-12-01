@@ -3562,7 +3562,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
       return { kpis: { reservations: totals.n, noteMoyenne: totals.avis ? Math.round(totals.note * 10) / 10 : null, clients, terminees: done.length, caHT: 0, marge: 0, aRembourser: { n: 0, montant: 0 } },
         couts: null, paymentsEnabled, bookings: bookings.map((b) => ({ ...b, total: null })), icalFlagged, workers: workers.map((w) => ({ ...w, email: '', phone: '' })), waitlist: [], events: [], incidents, metrics: null, staff: 'planning' };
     }
-    return {
+    return { manualAssign: engine.manualMode(db),
       kpis: {
         reservations: db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE NOT (paid = 0 AND payment_status = 'paiement_echoue' AND status = 'annulee')").get().n, terminees: done.length, caHT: Math.round(ca), marge: Math.round(marge),
         noteMoyenne: totals.avis ? Math.round(totals.note * 10) / 10 : null, clients,
@@ -3762,10 +3762,25 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
     if (!b) throw new HttpError(404, 'Réservation introuvable.');
     const offered = new Set(db.prepare("SELECT worker_id FROM offers WHERE booking_id = ? AND state = 'offered'").all(id).map((r) => r.worker_id));
-    const list = engine.candidates(db, b, { withRefused: true })
+    // toutes les intervenantes libres, même loin : l'équipe décide (de la plus proche à la plus éloignée)
+    const km = (d) => (d === 0 ? 'même code postal' : `${Math.round(d)} km`);
+    const list = engine.candidates(db, b, { withRefused: true, anyDistance: true })
       .filter((w) => w.user_id !== b.worker_id)
-      .map((w) => ({ user_id: w.user_id, name: w.name, statut: w.statut, cp: w.cp, proximite: engine.proximity(w.d), refused: w.refused, offered: offered.has(w.user_id) }));
+      .map((w) => ({ user_id: w.user_id, name: w.name, statut: w.statut, cp: w.cp, refused: w.refused, offered: offered.has(w.user_id),
+        km: Math.round(w.d * 10) / 10, far: w.dHome >= 25 || w.hop > engine.MAX_HOP,
+        proximite: w.near ? `${km(w.near.d)} de son ménage de ${w.near.time} (${w.near.cp})` : `${km(w.dHome)} de chez elle` }));
     return { booking: bookingView(b), list };
+  });
+
+  // ----- attribution manuelle ou automatique (interrupteur de l'admin) -----
+  route('POST', '/api/admin/attribution', ({ user, body }) => {
+    need(user, 'admin');
+    if (user.staff_level === 'planning') throw new HttpError(403, 'Réservé au responsable.');
+    const manual = Boolean(body.manual);
+    db.prepare("INSERT INTO settings (key, value, updated_by) VALUES ('attribution', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now'), updated_by = excluded.updated_by").run(JSON.stringify({ manual }), user.id);
+    db_.log(db, `Attribution ${manual ? 'manuelle' : 'automatique'} activée par ${user.name}.`);
+    if (!manual) engine.retryPending(db); // retour à l'automatique : les réservations en attente sont proposées tout de suite
+    return { ok: true, manual, message: manual ? 'Attribution manuelle : vous recevez une alerte pour chaque nouvelle réservation et vous choisissez l\'intervenante.' : 'Attribution automatique : l\'appli propose de nouveau les ménages toute seule.' };
   });
 
   // ----- absence non prévenue : comptée dans le niveau (pas de Platine avec une absence sur 6 mois) -----
@@ -3797,7 +3812,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     if (production && !CONFIRMED.includes(bookingToAssign.payment_status)) throw new HttpError(409, 'Paiement confirmé requis avant attribution.');
     if (body.worker_id === 'auto') {
       db.prepare("DELETE FROM offers WHERE booking_id = ? AND state = 'offered'").run(id);
-      const r = engine.assign(db, id);
+      const r = engine.assign(db, id, { force: true }); // le bouton « Choix automatique » marche aussi en attribution manuelle
       return { ...r, message: r.status === 'en_attente' ? 'Personne de disponible : la réservation reste à traiter.' : 'Attribution automatique relancée.' };
     }
     const r = engine.assignTo(db, id, Number(body.worker_id));

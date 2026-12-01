@@ -1129,3 +1129,12 @@ article.card.flash { animation: bkFlash 1.4s ease-out; }
 .when-sum { margin: 14px 0 0; padding: 10px 14px; border-radius: 14px; background: #f4f6ff; text-align: center; }
 .when-sum .ok { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 13px; margin-right: 4px; }
 .times { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)) !important; }
+
+/* v1.18.0 : interrupteur attribution automatique / manuelle */
+.assign-mode { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; margin: 0 0 14px; border-radius: 16px; background: #f4f6ff; }
+.assign-mode > span:first-child { flex: 1; min-width: 220px; }
+.assign-mode b { display: block; }
+.assign-mode small { color: var(--muted, #5b6380); }
+.seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; background: #fff; }
+.seg button { border: 0; background: transparent; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--blue); color: #fff; }

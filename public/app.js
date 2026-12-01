@@ -1839,7 +1839,7 @@
     const bk = await api('GET', '/api/admin/backups').catch(() => ({ enabled: false, list: [] }));
     const in3 = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
     const todo = [
-      ...r.bookings.filter((b) => ['en_attente', 'proposee'].includes(b.status) && b.paid && b.date <= in3).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+      ...r.bookings.filter((b) => ['en_attente', 'proposee'].includes(b.status) && b.paid && (b.date <= in3 || (r.manualAssign && b.status === 'en_attente'))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
         .map((b) => `<li class="${b.status === 'en_attente' ? 'urgent' : ''}"><span><b>${b.status === 'en_attente' ? (b.paid ? 'Payée — intervenante à attribuer' : 'Paiement en attente') : 'En attente d\'acceptation'}</b> · réservation n° ${b.id}, ${dateFr(b.date)} ${esc(b.time)}, ${esc(b.cp)}</span><button class="btn ghost" data-goto-bk="${b.id}">Choisir l'intervenante</button><div id="todo-pick-${b.id}" style="flex-basis:100%"></div></li>`),
       ...(r.icalFlagged || []).map((x) => `<li class="urgent"><span><b>Séjour disparu du calendrier</b> · ménage n° ${x.id}${x.home_name ? ` (${esc(x.home_name)})` : ''}, ${dateFr(x.date)} ${esc(x.time)}. Vérifiez avec le client.</span><span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" data-ikeep="${x.id}">Garder</button><button class="btn ghost" data-icancel="${x.id}">Annuler et rembourser</button></span></li>`),
       `<li class="${r.quoteRequests ? 'urgent' : ''}"><span><b>Devis professionnels</b> · ${r.quoteRequests ? `${r.quoteRequests} à traiter` : 'demandes, devis envoyés et acceptés'}</span><button class="btn ghost" id="openDevis">Voir</button></li>`,
@@ -1860,7 +1860,10 @@
       </section>
       ${r.paymentsEnabled ? '' : '<p class="card"><span class="pill warn">Paiement simulé</span> Aucun argent n\'est encaissé dans cette version. Le chiffre d\'affaires affiché est théorique.</p>'}
       <nav class="tabs" role="tablist" aria-label="Administration">${[['todo', `À traiter${todo.length ? ` (${todo.length})` : ''}`], ['planning', 'Planning'], ['resa', 'Réservations'], ['equipe', 'Équipe'], ...(owner ? [['chiffres', 'Chiffres'], ['paiements', 'Paiements'], ['tarifs', 'Tarifs et zones'], ['suivi', 'Suivi']] : [])].map(([k, t]) => `<button type="button" role="tab" data-tab-btn="${k}">${t}</button>`).join('')}</nav>
-      <section class="card todo" data-tab="todo"><h2>À traiter maintenant</h2>${todo.length ? `<ul class="plain">${todo.join('')}</ul>` : '<p class="msg ok">Rien d\'urgent : toutes les missions des 3 prochains jours ont une intervenante.</p>'}</section>
+      <section class="card todo" data-tab="todo">${owner ? `<div class="assign-mode">
+          <span><b>Attribution des ménages</b><small>${r.manualAssign ? 'Manuelle : vous recevez une alerte pour chaque réservation et vous choisissez l\'intervenante.' : 'Automatique : l\'appli propose chaque ménage à l\'intervenante libre la plus proche.'}</small></span>
+          <span class="seg" role="group" aria-label="Mode d'attribution"><button type="button" data-assign-mode="0" aria-pressed="${!r.manualAssign}">Automatique</button><button type="button" data-assign-mode="1" aria-pressed="${!!r.manualAssign}">Manuelle</button></span>
+        </div>` : ''}<h2>À traiter maintenant</h2>${todo.length ? `<ul class="plain">${todo.join('')}</ul>` : '<p class="msg ok">Rien d\'urgent : toutes les missions des 3 prochains jours ont une intervenante.</p>'}</section>
       ${owner ? '<section class="card dash" data-tab="chiffres" id="dashBox"><h2>Tableau de bord du mois</h2><p class="muted small">Chargement…</p></section>' : ''}
       ${m ? `<section class="card" data-tab="chiffres"><h2>Argent réellement encaissé</h2>
         <p class="small muted">Paiements confirmés par Stripe, remboursements déduits.</p>
@@ -2555,11 +2558,14 @@
       if (note === null) return;
       try { const r2 = await api('POST', `/api/admin/bookings/${b.dataset.noshow}/no-show`, { note }); toast(r2.message); route(); } catch (e) { toast(e.message); }
     });
+    $app.querySelectorAll('[data-assign-mode]').forEach((b) => b.onclick = async () => {
+      try { const r2 = await api('POST', '/api/admin/attribution', { manual: b.dataset.assignMode === '1' }); toast(r2.message); route(); } catch (e) { toast(e.message); }
+    });
     // Liste de choix directe : intervenantes libres, de la plus proche à la plus éloignée.
     async function showPicker(id, host) {
       let c;
       try { c = await api('GET', `/api/admin/bookings/${id}/candidates`); } catch (e) { return toast(e.message); }
-      const opts = c.list.map((w) => `<option value="${w.user_id}">${esc(w.name)} · ${w.statut === 'S' ? 'salariée' : 'indépendante'} · ${esc(w.cp)} · ${esc(w.proximite)}${w.offered ? ' · déjà proposée' : ''}${w.refused ? ' · a refusé' : ''}</option>`).join('');
+      const opts = c.list.map((w) => `<option value="${w.user_id}">${esc(w.name)} · ${esc(w.proximite)} · ${w.statut === 'S' ? 'salariée' : 'indépendante'}${w.offered ? ' · déjà proposée' : ''}${w.refused ? ' · a refusé' : ''}</option>`).join('');
       host.innerHTML = `<div class="pick">
         <label>Intervenantes libres à cette heure-là, de la plus proche à la plus éloignée
           <select id="pick-${id}">${opts}<option value="auto">Choix automatique</option></select></label>
