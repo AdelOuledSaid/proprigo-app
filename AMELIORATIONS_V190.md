@@ -291,3 +291,12 @@ Corrigé :
 - Aucune réservation perdue à cause de la distance : le client réserve partout en Île-de-France ; dans l'admin, la liste montre toutes les intervenantes libres, même loin, de la plus proche à la plus éloignée (sans alerte ⚠️ : la distance écrite suffit).
 - Distance corrigée : elle se calcule depuis le ménage d'avant (ou jusqu'au ménage d'après) le même jour ; sans autre ménage ce jour-là, depuis chez l'intervenante. La liste de l'admin l'écrit : « 3 km de son ménage de 10:00 (75011) » ou « 2 km de chez elle ».
 - En automatique : pas d'enchaînement à plus de 10 km d'un ménage à l'autre (en plus des 25 km maximum depuis chez elle).
+
+## v1.18.1 — Intervenants en coopérative (entrepreneur-salarié, CAE)
+
+- Nouveau choix pour les intervenants indépendants : « Auto-entrepreneur » ou « En coopérative (entrepreneur-salarié) », avec le nom de la coopérative.
+  - À l'inscription (avec une explication courte), dans « Mon compte » (« Mon statut d'indépendant »), et dans l'admin (fiche de l'intervenant et création d'un compte).
+- Pour l'attribution, rien ne change : un intervenant en coopérative est un indépendant, libre d'accepter ou de refuser, payé au tarif horaire convenu.
+- Pièces demandées en coopérative : identité, RIB de la coopérative, assurance RC pro, attestation de la coopérative (contrat CESA ou attestation d'accompagnement). Pas de SIRET ni d'attestation URSSAF personnels.
+- Étape de recrutement adaptée : « Contrat avec la coopérative » au lieu de « SIRET et attestation URSSAF ».
+- Pas d'option dans le ménage pour les salariés de Proprigo (le choix n'existe que pour les indépendants).

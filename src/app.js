@@ -208,8 +208,17 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   for (const [c, t] of [['avatar', 'TEXT'], ['avatar_status', 'TEXT'], ['avatar_at', 'TEXT']]) if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE workers ADD COLUMN ${c} ${t}`);
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'gender')) db.exec('ALTER TABLE workers ADD COLUMN gender TEXT'); // 'h' homme, sinon femme
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'jardin')) db.exec('ALTER TABLE workers ADD COLUMN jardin INTEGER NOT NULL DEFAULT 0'); // 1 : accepte les missions de jardinage
+  // v1.18.1 : forme d'une indépendante : 'ae' auto-entrepreneuse, 'cae' entrepreneuse-salariée d'une coopérative (CAE)
+  if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'forme')) db.exec("ALTER TABLE workers ADD COLUMN forme TEXT NOT NULL DEFAULT 'ae'");
+  if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'cae_name')) db.exec('ALTER TABLE workers ADD COLUMN cae_name TEXT');
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'menage')) db.exec('ALTER TABLE workers ADD COLUMN menage INTEGER NOT NULL DEFAULT 1'); // 1 : accepte le ménage (tous les services sauf le jardinage)
   // métiers choisis : 'menage', 'jardin' ou 'les2' → colonnes menage / jardin (au moins un des deux)
+  // statut choisi à l'inscription : S salariée, I auto-entrepreneuse, C entrepreneuse-salariée d'une coopérative (CAE).
+  // Pour l'attribution, une CAE est une indépendante (libre d'accepter ou de refuser) : statut 'I', forme 'cae'.
+  const statutOf = (v) => (v === 'C' ? { statut: 'I', forme: 'cae' } : v === 'I' ? { statut: 'I', forme: 'ae' } : { statut: 'S', forme: 'ae' });
+  const isCae = (w) => Boolean(w && w.statut === 'I' && w.forme === 'cae');
+  const stepsOf = (w) => (isCae(w) ? db_.STEPS.I.map((x, i) => (i === 2 ? 'Contrat avec la coopérative' : x)) : db_.STEPS[w.statut]);
+  const formeLabel = (w) => (w.statut === 'S' ? 'salariée' : isCae(w) ? `entrepreneuse-salariée${w.cae_name ? ` (${w.cae_name})` : ' (coopérative)'}` : 'auto-entrepreneuse');
   const SKILLS = { menage: [1, 0], jardin: [0, 1], les2: [1, 1] };
   const skillOf = (w) => (w.menage && w.jardin ? 'les2' : w.jardin ? 'jardin' : 'menage');
   const genderOf = (wid) => (wid && (db.prepare('SELECT gender FROM workers WHERE user_id = ?').get(wid) || {}).gender === 'h' ? 'h' : 'f');
@@ -413,7 +422,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     let cp;
     let rate = null;
     if (role === 'intervenante') {
-      statut = body.statut === 'I' ? 'I' : 'S';
+      ({ statut } = statutOf(body.statut));
       cp = str(body.cp, 5);
       if (!pricing.zoneOf(cp)) throw new HttpError(400, 'Code postal invalide.');
       if (statut === 'I') {
@@ -432,9 +441,10 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     }
     if (role === 'intervenante') {
       const [sm, sj] = SKILLS[body.metier] || SKILLS.menage;
-      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, gender, menage, jardin) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj);
+      const { forme } = statutOf(body.statut);
+      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, gender, menage, jardin, forme, cae_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj, forme, forme === 'cae' ? (str(body.cae_name, 80) || null) : null);
       db_.setAvailability(db, id, db_.NEW_WORKER_WEEK);
-      db_.log(db, `Nouvelle candidature : ${name} (${statut === 'S' ? 'salariée' : 'indépendante'}, ${cp}, ${{ menage: 'ménage', jardin: 'jardinage', les2: 'ménage et jardinage' }[body.metier] || 'ménage'}).`);
+      db_.log(db, `Nouvelle candidature : ${name} (${formeLabel({ statut, forme, cae_name: str(body.cae_name, 80) })}, ${cp}, ${{ menage: 'ménage', jardin: 'jardinage', les2: 'ménage et jardinage' }[body.metier] || 'ménage'}).`);
     }
     const confirmPath = verificationLink(id);
     if (role === 'intervenante') mailer.send(email, 'Votre candidature Proprigo', `Bonjour ${name.split(' ')[0]}, merci pour votre candidature`, ["Première étape : confirmez votre adresse e-mail avec le bouton ci-dessous (lien valable 7 jours).", "Notre équipe vous contacte ensuite pour la suite : vérification de l'identité, entretien, formation.", 'Pensez à indiquer vos disponibilités dans votre espace.'], { label: 'Confirmer mon adresse', path: confirmPath });
@@ -1651,7 +1661,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     const safeOffers = offers.map(({ address, ...rest }) => ({ ...rest, earn: w.statut === 'I' ? Math.round(w.rate * rest.hours * 100) / 100 : null }));
     const cal = db.prepare('SELECT weekday, start, end FROM availability WHERE worker_id = ? ORDER BY weekday').all(user.id);
     const off = db.prepare('SELECT * FROM timeoff WHERE worker_id = ? AND end_date >= ? ORDER BY start_date').all(user.id, pricing.todayParis(now()));
-    return { profile: { ...w, reject_reason: undefined }, steps: db_.STEPS[w.statut], active: engine.isActive(w), offers: safeOffers, missions: missions.map((m) => { const h = m.home_id ? db.prepare('SELECT name, instructions FROM homes WHERE id = ?').get(m.home_id) : null; const shared = ['attribuee', 'en_cours'].includes(m.status) ? db.prepare("SELECT text, created_at FROM admin_notes WHERE kind = 'client' AND target_id = ? AND share = 1 ORDER BY id DESC LIMIT 5").all(m.client_id) : []; return { ...bookingView(m), client_name: m.client_name, home_name: h ? h.name : null, instructions: h ? h.instructions : null, team_notes: shared }; }), done, availability: cal, timeoff: off };
+    return { profile: { ...w, reject_reason: undefined }, steps: stepsOf(w), active: engine.isActive(w), offers: safeOffers, missions: missions.map((m) => { const h = m.home_id ? db.prepare('SELECT name, instructions FROM homes WHERE id = ?').get(m.home_id) : null; const shared = ['attribuee', 'en_cours'].includes(m.status) ? db.prepare("SELECT text, created_at FROM admin_notes WHERE kind = 'client' AND target_id = ? AND share = 1 ORDER BY id DESC LIMIT 5").all(m.client_id) : []; return { ...bookingView(m), client_name: m.client_name, home_name: h ? h.name : null, instructions: h ? h.instructions : null, team_notes: shared }; }), done, availability: cal, timeoff: off };
   });
 
   const workerAction = (action) => ({ user, id }) => {
@@ -2194,7 +2204,7 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     const problems = db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE worker_id = ? AND problem IS NOT NULL").get(id).n;
     const low = db.prepare("SELECT id, date, rating, review FROM bookings WHERE worker_id = ? AND rating IS NOT NULL AND rating < 4 ORDER BY date DESC LIMIT 5").all(id);
     return {
-      worker: { user_id: w.user_id, name: w.name, statut: w.statut, cp: w.cp, rate: w.rate, step: w.step, steps: db_.STEPS[w.statut], absent: w.absent, bio: w.bio, languages: w.languages, email: isOwner(user) ? w.email : '', phone: isOwner(user) ? w.phone : '' },
+      worker: { user_id: w.user_id, name: w.name, statut: w.statut, forme: w.forme, cae_name: w.cae_name, cp: w.cp, rate: w.rate, step: w.step, steps: stepsOf(w), absent: w.absent, bio: w.bio, languages: w.languages, email: isOwner(user) ? w.email : '', phone: isOwner(user) ? w.phone : '' },
       stats: { missions: st.n, heures: st.h, note: st.rated ? Math.round(st.avg * 10) / 10 : null, avis: st.rated, refus: refused, problemes: problems },
       lowRatings: low,
       upcoming: db.prepare("SELECT id, date, time, cp, hours FROM bookings WHERE worker_id = ? AND status IN ('attribuee','en_cours') ORDER BY date, time LIMIT 10").all(id),
@@ -2370,6 +2380,34 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     db.prepare('UPDATE workers SET menage = ?, jardin = ? WHERE user_id = ?').run(sk[0], sk[1], wid);
     engine.retryPending(db);
   };
+  // ----- forme d'une indépendante : auto-entrepreneuse ou entrepreneuse-salariée d'une coopérative (CAE) -----
+  const setForme = (wid, body) => {
+    const w = db.prepare('SELECT statut FROM workers WHERE user_id = ?').get(wid);
+    if (!w) throw new HttpError(404, 'Intervenante introuvable.');
+    if (w.statut !== 'I') throw new HttpError(409, 'Seulement pour une intervenante indépendante.');
+    if (!['ae', 'cae'].includes(body.forme)) throw new HttpError(400, 'Choisissez auto-entrepreneur ou coopérative.');
+    const caeName = body.forme === 'cae' ? (str(body.cae_name, 80) || null) : null;
+    db.prepare('UPDATE workers SET forme = ?, cae_name = ? WHERE user_id = ?').run(body.forme, caeName, wid);
+    return body.forme === 'cae' ? `Statut enregistré : entrepreneur-salarié${caeName ? ` (${caeName})` : ''}. La coopérative vous facture, vous recevez un salaire d'elle.` : 'Statut enregistré : auto-entrepreneur.';
+  };
+  route('GET', '/api/worker/forme', ({ user }) => {
+    need(user, 'intervenante');
+    const w = db.prepare('SELECT statut, forme, cae_name FROM workers WHERE user_id = ?').get(user.id);
+    return { statut: w ? w.statut : null, forme: w ? w.forme : 'ae', cae_name: w ? w.cae_name : null };
+  });
+  route('POST', '/api/worker/forme', ({ user, body }) => {
+    need(user, 'intervenante');
+    const message = setForme(user.id, body);
+    db_.log(db, `${user.name} : statut indépendant changé (${body.forme === 'cae' ? 'coopérative' : 'auto-entrepreneur'}).`);
+    return { ok: true, message };
+  });
+  route('POST', '/api/admin/workers/:id/forme', ({ user, id, body }) => {
+    needStaff(user);
+    const message = setForme(id, body);
+    db_.log(db, `Statut indépendant de l'intervenante n° ${id} changé par ${user.name} (${body.forme === 'cae' ? 'coopérative' : 'auto-entrepreneur'}).`);
+    return { ok: true, message };
+  });
+
   route('GET', '/api/worker/skills', ({ user }) => {
     need(user, 'intervenante');
     const w = workerProfile(user.id);
@@ -2644,13 +2682,14 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
   const daysUntil = (date) => Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(pricing.todayParis(now()) + 'T12:00:00Z')) / 864e5);
   // Pièces demandées selon le statut. required : nécessaire pour activer l'intervenante.
   const DOC_KINDS = {
-    identite: { label: "Pièce d'identité ou titre de séjour en cours de validité", for: ['S', 'I'], required: true },
+    identite: { label: "Pièce d'identité ou titre de séjour en cours de validité", for: ['S', 'I', 'C'], required: true },
     secu: { label: 'Attestation de sécurité sociale (ou carte Vitale)', for: ['S'], required: true },
-    rib: { label: 'RIB à votre nom', for: ['S', 'I'], required: true },
+    rib: { label: 'RIB à votre nom (coopérative : RIB de la coopérative)', for: ['S', 'I', 'C'], required: true },
     siret: { label: 'Avis de situation SIRENE (INSEE) ou extrait Kbis', for: ['I'], required: true },
+    cae: { label: 'Attestation de la coopérative (contrat d\'entrepreneur-salarié CESA ou attestation d\'accompagnement)', for: ['C'], required: true },
     urssaf: { label: "Attestation de vigilance URSSAF de moins de 6 mois", for: ['I'], required: true },
-    assurance: { label: 'Attestation d\'assurance responsabilité civile professionnelle', for: ['I'], required: true },
-    casier: { label: 'Extrait de casier judiciaire (bulletin n° 3)', for: ['S', 'I'], required: false },
+    assurance: { label: 'Attestation d\'assurance responsabilité civile professionnelle', for: ['I', 'C'], required: true },
+    casier: { label: 'Extrait de casier judiciaire (bulletin n° 3)', for: ['S', 'I', 'C'], required: false },
   };
   // La liste des pièces se modifie dans l'admin (Équipe › Pièces demandées). DOC_KINDS = liste d'origine.
   const DOC_DEFAULTS = Object.entries(DOC_KINDS).map(([kind, v]) => ({ kind, label: v.label, for: [...v.for], required: v.required }));
@@ -2662,12 +2701,21 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     return DOC_DEFAULTS;
   };
   const docLabel = (kind) => (docList().find((d) => d.kind === kind) || DOC_DEFAULTS.find((d) => d.kind === kind) || { label: kind }).label;
-  const kindsFor = (statut) => docList().filter((d) => d.for.includes(statut)).map((d) => ({ kind: d.kind, label: d.label, required: d.required }));
+  // clé des pièces : S, I (auto-entrepreneuse) ou C (coopérative). Une liste enregistrée avant la v1.18.1 ne connaît pas C :
+  // la coopérative reçoit alors les pièces d'une indépendante, sans SIRET ni URSSAF, plus l'attestation de la coopérative.
+  const docKey = (w) => (isCae(w) ? 'C' : w.statut);
+  const kindsFor = (key) => {
+    const list = docList();
+    const pick = key === 'C' && !list.some((d) => d.for.includes('C'))
+      ? [...list.filter((d) => d.for.includes('I') && !['siret', 'urssaf'].includes(d.kind)), DOC_DEFAULTS.find((d) => d.kind === 'cae')]
+      : list.filter((d) => d.for.includes(key));
+    return pick.map((d) => ({ kind: d.kind, label: d.label, required: d.required }));
+  };
   function docsOf(workerId) {
-    const w = db.prepare('SELECT statut FROM workers WHERE user_id = ?').get(workerId);
+    const w = db.prepare('SELECT statut, forme FROM workers WHERE user_id = ?').get(workerId);
     if (!w) return null;
     const rows = db.prepare('SELECT id, kind, mime, size, status, note, uploaded_at, reviewed_at, expires_on FROM worker_docs WHERE worker_id = ? ORDER BY id DESC').all(workerId);
-    const list = kindsFor(w.statut).map((k) => {
+    const list = kindsFor(docKey(w)).map((k) => {
       const valid = rows.find((r) => r.kind === k.kind && r.status === 'valide') || null;
       const left = valid && valid.expires_on ? daysUntil(valid.expires_on) : null;
       return { ...k, expiring: EXPIRING_KINDS.has(k.kind), latest: rows.find((r) => r.kind === k.kind) || null, valid_until: valid ? valid.expires_on : null, days_left: left,
@@ -2739,11 +2787,11 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
   });
   route('POST', '/api/worker/documents', ({ user, body }) => {
     need(user, 'intervenante');
-    const w = db.prepare('SELECT statut, rejected_at FROM workers WHERE user_id = ?').get(user.id);
+    const w = db.prepare('SELECT statut, forme, rejected_at FROM workers WHERE user_id = ?').get(user.id);
     if (!w) throw new HttpError(404, 'Profil introuvable.');
     if (w.rejected_at) throw new HttpError(409, 'Votre candidature est close.');
     const kind = String(body.kind || '');
-    if (!kindsFor(w.statut).some((d) => d.kind === kind)) throw new HttpError(400, 'Type de document inconnu.');
+    if (!kindsFor(docKey(w)).some((d) => d.kind === kind)) throw new HttpError(400, 'Type de document inconnu.');
     const m = /^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.data || ''));
     if (!m) throw new HttpError(400, 'Envoyez un PDF, une photo JPEG ou PNG.');
     const buf = Buffer.from(m[2], 'base64');
@@ -3546,7 +3594,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
         const d = docsOf(w.user_id);
         const toCheck = db.prepare("SELECT COUNT(*) AS n FROM worker_docs WHERE worker_id = ? AND status = 'a_verifier'").get(w.user_id).n;
         const t = tiers.tierOf(db, w.user_id);
-        return { ...w, tier: { key: t.key, label: t.label, icon: t.icon }, steps: db_.STEPS[w.statut], active: engine.isActive(w), rejected: Boolean(w.rejected_at),
+        return { ...w, tier: { key: t.key, label: t.label, icon: t.icon }, steps: stepsOf(w), active: engine.isActive(w), rejected: Boolean(w.rejected_at),
           docs: d ? { required: d.list.filter((k) => k.required).length, valid: d.list.filter((k) => k.required && k.latest?.status === 'valide').length, toCheck } : null };
       });
     let ca = 0; let marge = 0;
@@ -3582,7 +3630,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     const email = str(body.email, 120).toLowerCase();
     const name = str(body.name, 80);
     const cp = str(body.cp, 5);
-    const statut = body.statut === 'I' ? 'I' : 'S';
+    const { statut, forme } = statutOf(body.statut);
     const password = typeof body.password === 'string' ? body.password : '';
     const rate = statut === 'I' ? Number(body.rate) : null;
     if (!name || !EMAIL_RE.test(email)) throw new HttpError(400, 'Nom ou e-mail invalide.');
@@ -3594,7 +3642,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     try {
       const id = db_.createUser(db, { role: 'intervenante', email, name, password, phone: str(body.phone, 20) });
       const [sm, sj] = SKILLS[body.metier] || SKILLS.menage;
-      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, step, gender, menage, jardin) VALUES (?, ?, ?, ?, 0, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj);
+      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, step, gender, menage, jardin, forme, cae_name) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj, forme, forme === 'cae' ? (str(body.cae_name, 80) || null) : null);
       db_.setAvailability(db, id, db_.NEW_WORKER_WEEK);
       db.exec('COMMIT');
       db_.log(db, `Intervenante créée par administration : ${name} (validation nécessaire).`);
@@ -3644,7 +3692,7 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     if (w.email.endsWith('@proprigo.test') && w.name.includes('(TEST)')) throw new HttpError(403, 'Profil fictif : activation interdite.');
     if (production && !db.prepare('SELECT email_verified_at FROM users WHERE id = ?').get(id)?.email_verified_at) throw new HttpError(409, "Cette personne doit d'abord confirmer son adresse e-mail (lien reçu à l'inscription).");
     if (w.rejected_at) throw new HttpError(409, 'Candidature refusée.');
-    const steps = db_.STEPS[w.statut];
+    const steps = stepsOf(w);
     const docState = docsOf(id);
     if (production && w.step === steps.length - 2 && !docState.complete) throw new HttpError(409, `Activation impossible : pièces non validées (${docState.missing.join(' ; ')}).`);
     if (w.step >= steps.length - 1) throw new HttpError(409, 'Déjà active.');

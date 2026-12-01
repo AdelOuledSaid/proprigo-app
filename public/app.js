@@ -975,14 +975,20 @@
             <label>Vous êtes<select name="gender"><option value="f">Une femme (« intervenante »)</option><option value="h">Un homme (« intervenant »)</option></select></label>
             <label>Vous proposez<select name="metier"><option value="menage">Du ménage</option><option value="jardin">Du petit jardinage</option><option value="les2">Les deux : ménage et jardinage</option></select></label>
             <label>Vous souhaitez travailler comme
-              <select name="statut" id="statut"><option value="S">Salariée de Proprigo</option><option value="I">Indépendante (auto-entrepreneuse)</option></select></label>
+              <select name="statut" id="statut"><option value="S">Salariée de Proprigo</option><option value="I">Indépendante (auto-entrepreneuse)</option><option value="C">En coopérative (entrepreneuse-salariée)</option></select></label>
+            <p class="small muted" id="caeHelp" hidden>Une coopérative d'activité et d'emploi facture Proprigo à votre place et vous verse un salaire, avec chômage, retraite et mutuelle. Vous restez libre d'accepter ou de refuser les ménages.</p>
+            <label id="caeBox" hidden>Nom de votre coopérative (si vous en avez déjà une)<input type="text" name="cae_name" maxlength="80" placeholder="Ex. Coopaname"></label>
             <label id="rateBox" hidden>Votre tarif horaire, facturé à Proprigo<input type="number" name="rate" min="15" max="40" step="0.5" value="22"></label>` : ''}
           <p class="small muted">Nous ne demandons que ces informations pour l'instant. Les autres documents ne seront demandés qu'aux étapes qui en ont besoin.</p>
           <button class="btn primary full">Créer mon compte</button>
         </form>
       </section>`;
     const st = document.getElementById('statut');
-    if (st) st.onchange = () => { document.getElementById('rateBox').hidden = st.value !== 'I'; };
+    if (st) st.onchange = () => {
+      document.getElementById('rateBox').hidden = st.value === 'S';
+      document.getElementById('caeBox').hidden = st.value !== 'C';
+      document.getElementById('caeHelp').hidden = st.value !== 'C';
+    };
     document.getElementById('f').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -1908,11 +1914,12 @@
             <label>Nom<input name="name" required maxlength="80" placeholder="Prénom et nom"></label>
             <label>E-mail<input name="email" type="email" required maxlength="120"></label>
             <label>Code postal<input name="cp" required maxlength="5" pattern="[0-9]{5}" placeholder="75011"></label>
-            <label>Statut<select name="statut" id="admin-worker-statut"><option value="S">Salariée</option><option value="I">Indépendante</option></select></label>
+            <label>Statut<select name="statut" id="admin-worker-statut"><option value="S">Salariée</option><option value="I">Indépendante (auto-entrepreneuse)</option><option value="C">Entrepreneuse-salariée (coopérative)</option></select></label>
             <label>Métier<select name="metier"><option value="menage">Ménage</option><option value="jardin">Jardinage</option><option value="les2">Les deux</option></select></label>
             <label>Téléphone<input name="phone" maxlength="20"></label>
             <label>Femme ou homme<select name="gender"><option value="f">Femme (« intervenante »)</option><option value="h">Homme (« intervenant »)</option></select></label>
             <label>Tarif horaire (indépendante)<input name="rate" type="number" min="15" max="40" step="0.5" placeholder="22"></label>
+            <label>Coopérative (si entrepreneuse-salariée)<input name="cae_name" maxlength="80" placeholder="Nom de la coopérative"></label>
             <label>Mot de passe provisoire (10 caractères min.)<input name="password" type="password" minlength="10" required autocomplete="new-password"></label>
           </div>
           <p class="small muted">Le compte commence à l'étape « Inscription ». Vérifiez réellement les documents avant d'activer une intervenante.</p>
@@ -2016,8 +2023,9 @@
       } else {
         const w = d.worker;
         dlg.innerHTML = `<div class="dlg-head"><h2>${esc(w.name)}</h2><button class="btn ghost" data-close aria-label="Fermer">✕</button></div>
-          <p class="muted small">${w.statut === 'S' ? 'Salariée' : `Indépendante · ${eur(w.rate)}/h`} · ${esc(w.cp)}${w.email ? ` · ${esc(w.email)}` : ''}${w.phone ? ` · ${esc(w.phone)}` : ''}${w.languages ? ` · parle ${esc(w.languages)}` : ''}</p>
+          <p class="muted small">${w.statut === 'S' ? 'Salariée' : `${w.forme === 'cae' ? `Entrepreneuse-salariée${w.cae_name ? ` (${esc(w.cae_name)})` : ' (coopérative)'}` : 'Auto-entrepreneuse'} · ${eur(w.rate)}/h`} · ${esc(w.cp)}${w.email ? ` · ${esc(w.email)}` : ''}${w.phone ? ` · ${esc(w.phone)}` : ''}${w.languages ? ` · parle ${esc(w.languages)}` : ''}</p>
           <label class="small gender-pick">Métier<select data-metier="${w.user_id}">${[['menage', 'Ménage'], ['jardin', '🌿 Jardinage'], ['les2', 'Ménage + 🌿 jardinage']].map(([k, t]) => `<option value="${k}"${(w.menage !== 0 && w.jardin ? 'les2' : w.jardin ? 'jardin' : 'menage') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+          ${w.statut === 'I' ? `<label class="small gender-pick">Statut<select data-forme="${w.user_id}"><option value="ae"${w.forme === 'cae' ? '' : ' selected'}>Auto-entrepreneuse</option><option value="cae"${w.forme === 'cae' ? ' selected' : ''}>Coopérative (entrepreneuse-salariée)</option></select></label>` : ''}
           <label class="small gender-pick">Accord<select data-gender="${w.user_id}"><option value="f"${w.gender === 'h' ? '' : ' selected'}>Femme · intervenante</option><option value="h"${w.gender === 'h' ? ' selected' : ''}>Homme · intervenant</option></select></label>
           ${w.statut === 'I' && owner ? `<form class="row rate-form" style="justify-content:flex-start;gap:8px;align-items:end;margin:6px 0 10px"><label class="small">Tarif horaire<input name="rate" type="number" min="15" max="40" step="0.5" value="${w.rate}" style="width:110px"></label><button class="btn ghost small-btn">Changer le tarif</button><span class="small muted">Uniquement avec son accord : elle est prévenue par e-mail.</span></form>` : ''}
           <div class="gain-grid"><div class="gain"><span>Missions</span><b>${d.stats.missions}</b><small>${String(d.stats.heures).replace('.', ',')} h</small></div><div class="gain"><span>Note</span><b>${d.stats.note ? String(d.stats.note).replace('.', ',') + ' / 5' : '–'}</b><small>${d.stats.avis} avis</small></div><div class="gain"><span>Refus · problèmes</span><b>${d.stats.refus} · ${d.stats.problemes}</b></div></div>
@@ -2128,6 +2136,11 @@
       };
     }).catch(() => {});
     $app.querySelectorAll('[data-metier]').forEach((sel) => sel.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${sel.dataset.metier}/skills`, { metier: sel.value }); toast(r.message); } catch (e) { toast(e.message); } });
+    $app.querySelectorAll('[data-forme]').forEach((sel) => sel.onchange = async () => {
+      const cae = sel.value === 'cae' ? prompt('Nom de la coopérative (facultatif) :', '') : '';
+      if (cae === null) { sel.value = 'ae'; return; }
+      try { const r = await api('POST', `/api/admin/workers/${sel.dataset.forme}/forme`, { forme: sel.value, cae_name: cae }); toast(r.message); } catch (e) { toast(e.message); }
+    });
     $app.querySelectorAll('[data-gender]').forEach((sel) => sel.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${sel.dataset.gender}/gender`, { gender: sel.value }); toast(r.message); } catch (e) { toast(e.message); } });
     const od = document.getElementById('openDevis');
     if (od) od.onclick = () => openQuotes();
@@ -2950,7 +2963,7 @@
       ${me.role === 'client' && sapOn() ? `<section class="card stack" data-o="7"><h2>Ne payer que 50 % ?</h2>
         <p class="small muted">Avec l'avance immédiate de l'URSSAF, le crédit d'impôt est déduit directement : vous ne payez que la moitié du ménage à domicile. Proprigo prépare ce service.</p>
         <label class="check"><input type="checkbox" id="wantAvance" ${me.wants_avance ? 'checked' : ''}> Prévenez-moi dès que c'est disponible</label></section>` : ''}
-      ${me.role === 'intervenante' ? '<section class="card stack" data-o="3" id="skillsBox"></section>' : ''}
+      ${me.role === 'intervenante' ? '<section class="card stack" data-o="3" id="skillsBox"></section><section class="card stack" data-o="3" id="formeBox" hidden></section>' : ''}
       ${me.role === 'intervenante' ? `<section class="card stack" data-o="3" id="ibanBox"><h2>🏦 Mon compte bancaire</h2><p class="small muted">Chargement…</p></section>` : ''}
       ${me.role === 'intervenante' ? `<section class="card stack" data-o="2">
         <h2>Ma présentation aux clients</h2>
@@ -3036,6 +3049,22 @@
         <p class="small muted">Vous recevez seulement les missions que vous choisissez ici. Vous pouvez changer quand vous voulez.</p>
         <div class="stack" role="radiogroup" aria-label="Mon métier">${[['menage', '🧽 Ménage', 'Ménage à domicile, grand nettoyage, Airbnb, bureaux'], ['jardin', '🌿 Petit jardinage', 'Tonte, haies, désherbage, feuilles, avec le matériel du client'], ['les2', '🧽🌿 Les deux', 'Ménage et petit jardinage']].map(([k, t, d]) => `<label class="check"><input type="radio" name="metier" value="${k}" ${sk.metier === k ? 'checked' : ''}> <span><b>${t}</b><br><span class="small muted">${d}</span></span></label>`).join('')}</div>`;
       skillsBox.querySelectorAll('input[name="metier"]').forEach((r) => r.onchange = async () => { try { const x = await api('POST', '/api/worker/skills', { metier: r.value }); toast(x.message); } catch (err) { toast(err.message); } });
+    }).catch(() => {});
+    // indépendante : auto-entrepreneuse ou entrepreneuse-salariée d'une coopérative (CAE)
+    const formeBox = document.getElementById('formeBox');
+    if (formeBox) api('GET', '/api/worker/forme').then((fm) => {
+      if (fm.statut !== 'I') return;
+      formeBox.hidden = false;
+      formeBox.innerHTML = `<h2>Mon statut d'indépendant${GW(me.gender).e}</h2>
+        <p class="small muted">Auto-entrepreneur : vous facturez Proprigo vous-même. Coopérative (CAE) : la coopérative facture Proprigo à votre place et vous verse un salaire, avec chômage, retraite et mutuelle.</p>
+        <form id="formeForm" class="stack">
+          <label class="check"><input type="radio" name="forme" value="ae"${fm.forme === 'cae' ? '' : ' checked'}> <span>Auto-entrepreneur</span></label>
+          <label class="check"><input type="radio" name="forme" value="cae"${fm.forme === 'cae' ? ' checked' : ''}> <span>Entrepreneur-salarié d'une coopérative</span></label>
+          <label id="caeNameBox"${fm.forme === 'cae' ? '' : ' hidden'}>Nom de la coopérative<input name="cae_name" maxlength="80" value="${esc(fm.cae_name || '')}"></label>
+          <button class="btn blue">Enregistrer</button></form>`;
+      const ff = document.getElementById('formeForm');
+      ff.querySelectorAll('input[name="forme"]').forEach((r) => r.onchange = () => { document.getElementById('caeNameBox').hidden = ff.forme.value !== 'cae'; });
+      ff.onsubmit = async (e) => { e.preventDefault(); try { const r = await api('POST', '/api/worker/forme', formData(ff)); toast(r.message); route(); } catch (err) { toast(err.message); } };
     }).catch(() => {});
     const ibanBox = document.getElementById('ibanBox');
     if (ibanBox) api('GET', '/api/worker/iban').then((ib) => {
