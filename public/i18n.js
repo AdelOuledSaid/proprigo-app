@@ -5,6 +5,17 @@
   'use strict';
   // [français, portugais, espagnol, arabe, anglais]
   const T = [
+    ["Mon métier", "A minha profissão", "Mi oficio", "مهنتي", "My trade"],
+    ["Vous recevez seulement les missions que vous choisissez ici. Vous pouvez changer quand vous voulez.", "Só recebe os trabalhos que escolher aqui. Pode mudar quando quiser.", "Solo recibe los trabajos que elija aquí. Puede cambiar cuando quiera.", "تتلقى فقط المهام التي تختارها هنا. يمكنك التغيير متى شئت.", "You only receive the jobs you choose here. You can change anytime."],
+    ["🧽 Ménage", "🧽 Limpeza", "🧽 Limpieza", "🧽 تنظيف", "🧽 Cleaning"],
+    ["🌿 Petit jardinage", "🌿 Pequena jardinagem", "🌿 Pequeña jardinería", "🌿 بستنة خفيفة", "🌿 Light gardening"],
+    ["🧽🌿 Les deux", "🧽🌿 Os dois", "🧽🌿 Los dos", "🧽🌿 الاثنان", "🧽🌿 Both"],
+    ["Ménage à domicile, grand nettoyage, Airbnb, bureaux", "Limpeza doméstica, limpeza profunda, Airbnb, escritórios", "Limpieza a domicilio, limpieza a fondo, Airbnb, oficinas", "تنظيف المنازل، تنظيف شامل، Airbnb، مكاتب", "Home cleaning, deep cleaning, Airbnb, offices"],
+    ["Tonte, haies, désherbage, feuilles, avec le matériel du client", "Relva, sebes, ervas, folhas, com o material do cliente", "Césped, setos, desbroce, hojas, con el material del cliente", "العشب، الأسيجة، الأعشاب، الأوراق، بمعدات العميل", "Mowing, hedges, weeding, leaves, with the client's tools"],
+    ["Ménage et petit jardinage", "Limpeza e pequena jardinagem", "Limpieza y pequeña jardinería", "تنظيف وبستنة خفيفة", "Cleaning and light gardening"],
+    ["Vous recevrez des missions de ménage uniquement.", "Receberá apenas trabalhos de limpeza.", "Recibirá solo trabajos de limpieza.", "ستتلقى مهام التنظيف فقط.", "You will receive cleaning jobs only."],
+    ["Vous recevrez des missions de jardinage uniquement.", "Receberá apenas trabalhos de jardinagem.", "Recibirá solo trabajos de jardinería.", "ستتلقى مهام البستنة فقط.", "You will receive gardening jobs only."],
+    ["Vous recevrez des missions de ménage et de jardinage.", "Receberá trabalhos de limpeza e de jardinagem.", "Recibirá trabajos de limpieza y de jardinería.", "ستتلقى مهام التنظيف والبستنة.", "You will receive cleaning and gardening jobs."],
     ["Jardinage", "Jardinagem", "Jardinería", "البستنة", "Gardening"],
     ["Petit jardinage", "Pequena jardinagem", "Pequeña jardinería", "بستنة خفيفة", "Light gardening"],
     ["Tonte, haies, désherbage", "Relva, sebes, ervas daninhas", "Césped, setos, desbroce", "جز العشب، تقليم الأسيجة، إزالة الأعشاب", "Mowing, hedges, weeding"],

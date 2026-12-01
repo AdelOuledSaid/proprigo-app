@@ -900,7 +900,7 @@
     $app.innerHTML = `
       <section class="card stack" style="max-width:520px;margin:auto">
         <h1>${worker ? 'Travailler avec Proprigo' : 'Créer un compte'}</h1>
-        ${worker ? '<p class="muted">Après votre inscription, notre équipe vous contacte pour la suite : vérification de l\'identité, entretien, formation. Vous recevrez des missions une fois votre compte activé.</p>' : ''}
+        ${worker ? '<p class="muted">Ménage, petit jardinage ou les deux : vous choisissez. Après votre inscription, notre équipe vous contacte pour la suite : vérification de l\'identité, entretien, formation. Vous recevrez des missions une fois votre compte activé.</p>' : ''}
         <form id="f" class="stack">
           <label>Prénom et nom<input type="text" name="name" autocomplete="name" required></label>
           <label>E-mail<input type="email" name="email" autocomplete="email" required></label>
@@ -910,6 +910,7 @@
           ${worker ? `
             <label>Code postal de votre domicile<input type="text" name="cp" inputmode="numeric" maxlength="5" required></label>
             <label>Vous êtes<select name="gender"><option value="f">Une femme (« intervenante »)</option><option value="h">Un homme (« intervenant »)</option></select></label>
+            <label>Vous proposez<select name="metier"><option value="menage">Du ménage</option><option value="jardin">Du petit jardinage</option><option value="les2">Les deux : ménage et jardinage</option></select></label>
             <label>Vous souhaitez travailler comme
               <select name="statut" id="statut"><option value="S">Salariée de Proprigo</option><option value="I">Indépendante (auto-entrepreneuse)</option></select></label>
             <label id="rateBox" hidden>Votre tarif horaire, facturé à Proprigo<input type="number" name="rate" min="15" max="40" step="0.5" value="22"></label>` : ''}
@@ -1788,6 +1789,7 @@
             <label>E-mail<input name="email" type="email" required maxlength="120"></label>
             <label>Code postal<input name="cp" required maxlength="5" pattern="[0-9]{5}" placeholder="75011"></label>
             <label>Statut<select name="statut" id="admin-worker-statut"><option value="S">Salariée</option><option value="I">Indépendante</option></select></label>
+            <label>Métier<select name="metier"><option value="menage">Ménage</option><option value="jardin">Jardinage</option><option value="les2">Les deux</option></select></label>
             <label>Téléphone<input name="phone" maxlength="20"></label>
             <label>Femme ou homme<select name="gender"><option value="f">Femme (« intervenante »)</option><option value="h">Homme (« intervenant »)</option></select></label>
             <label>Tarif horaire (indépendante)<input name="rate" type="number" min="15" max="40" step="0.5" placeholder="22"></label>
@@ -1895,7 +1897,7 @@
         const w = d.worker;
         dlg.innerHTML = `<div class="dlg-head"><h2>${esc(w.name)}</h2><button class="btn ghost" data-close aria-label="Fermer">✕</button></div>
           <p class="muted small">${w.statut === 'S' ? 'Salariée' : `Indépendante · ${eur(w.rate)}/h`} · ${esc(w.cp)}${w.email ? ` · ${esc(w.email)}` : ''}${w.phone ? ` · ${esc(w.phone)}` : ''}${w.languages ? ` · parle ${esc(w.languages)}` : ''}</p>
-          <label class="check small"><input type="checkbox" data-jardin="${w.user_id}" ${w.jardin ? 'checked' : ''}> 🌿 Jardinage</label>
+          <label class="small gender-pick">Métier<select data-metier="${w.user_id}">${[['menage', 'Ménage'], ['jardin', '🌿 Jardinage'], ['les2', 'Ménage + 🌿 jardinage']].map(([k, t]) => `<option value="${k}"${(w.menage !== 0 && w.jardin ? 'les2' : w.jardin ? 'jardin' : 'menage') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
           <label class="small gender-pick">Accord<select data-gender="${w.user_id}"><option value="f"${w.gender === 'h' ? '' : ' selected'}>Femme · intervenante</option><option value="h"${w.gender === 'h' ? ' selected' : ''}>Homme · intervenant</option></select></label>
           ${w.statut === 'I' && owner ? `<form class="row rate-form" style="justify-content:flex-start;gap:8px;align-items:end;margin:6px 0 10px"><label class="small">Tarif horaire<input name="rate" type="number" min="15" max="40" step="0.5" value="${w.rate}" style="width:110px"></label><button class="btn ghost small-btn">Changer le tarif</button><span class="small muted">Uniquement avec son accord : elle est prévenue par e-mail.</span></form>` : ''}
           <div class="gain-grid"><div class="gain"><span>Missions</span><b>${d.stats.missions}</b><small>${String(d.stats.heures).replace('.', ',')} h</small></div><div class="gain"><span>Note</span><b>${d.stats.note ? String(d.stats.note).replace('.', ',') + ' / 5' : '–'}</b><small>${d.stats.avis} avis</small></div><div class="gain"><span>Refus · problèmes</span><b>${d.stats.refus} · ${d.stats.problemes}</b></div></div>
@@ -2005,7 +2007,7 @@
         catch (err) { const m = document.getElementById('resetMsg'); m.className = 'msg err'; m.textContent = err.message; }
       };
     }).catch(() => {});
-    $app.querySelectorAll('[data-jardin]').forEach((c) => c.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${c.dataset.jardin}/skills`, { jardin: c.checked }); toast(r.message); } catch (e) { c.checked = !c.checked; toast(e.message); } });
+    $app.querySelectorAll('[data-metier]').forEach((sel) => sel.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${sel.dataset.metier}/skills`, { metier: sel.value }); toast(r.message); } catch (e) { toast(e.message); } });
     $app.querySelectorAll('[data-gender]').forEach((sel) => sel.onchange = async () => { try { const r = await api('POST', `/api/admin/workers/${sel.dataset.gender}/gender`, { gender: sel.value }); toast(r.message); } catch (e) { toast(e.message); } });
     const od = document.getElementById('openDevis');
     if (od) od.onclick = () => openQuotes();
@@ -2907,10 +2909,10 @@
     if (rd) rd.onsubmit = async (e) => { e.preventDefault(); try { const r = await api('POST', '/api/gifts/redeem', { code: rd.code.value }); toast(r.message); document.getElementById('myCredit').textContent = eur(r.credit); rd.reset(); } catch (err) { toast(err.message); } };
     const skillsBox = document.getElementById('skillsBox');
     if (skillsBox) api('GET', '/api/worker/skills').then((sk) => {
-      skillsBox.innerHTML = `<h2>🌿 Mes prestations</h2>
-        <p class="small muted">Le ménage est toujours proposé. Le jardinage seulement si vous le souhaitez.</p>
-        <label class="check"><input type="checkbox" id="skJardin" ${sk.jardin ? 'checked' : ''}> J'accepte aussi le petit jardinage : tonte, taille des haies, désherbage, feuilles (avec le matériel du client)</label>`;
-      document.getElementById('skJardin').onchange = async (e) => { try { const r = await api('POST', '/api/worker/skills', { jardin: e.target.checked }); toast(r.message); } catch (err) { e.target.checked = !e.target.checked; toast(err.message); } };
+      skillsBox.innerHTML = `<h2>Mon métier</h2>
+        <p class="small muted">Vous recevez seulement les missions que vous choisissez ici. Vous pouvez changer quand vous voulez.</p>
+        <div class="stack" role="radiogroup" aria-label="Mon métier">${[['menage', '🧽 Ménage', 'Ménage à domicile, grand nettoyage, Airbnb, bureaux'], ['jardin', '🌿 Petit jardinage', 'Tonte, haies, désherbage, feuilles, avec le matériel du client'], ['les2', '🧽🌿 Les deux', 'Ménage et petit jardinage']].map(([k, t, d]) => `<label class="check"><input type="radio" name="metier" value="${k}" ${sk.metier === k ? 'checked' : ''}> <span><b>${t}</b><br><span class="small muted">${d}</span></span></label>`).join('')}</div>`;
+      skillsBox.querySelectorAll('input[name="metier"]').forEach((r) => r.onchange = async () => { try { const x = await api('POST', '/api/worker/skills', { metier: r.value }); toast(x.message); } catch (err) { toast(err.message); } });
     }).catch(() => {});
     const ibanBox = document.getElementById('ibanBox');
     if (ibanBox) api('GET', '/api/worker/iban').then((ib) => {

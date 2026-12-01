@@ -223,3 +223,11 @@
 - Intervenants volontaires seulement : case « J'accepte aussi le petit jardinage » dans leur compte, ou case 🌿 dans l'admin. Le moteur ne propose le jardinage qu'à eux.
 - Accueil : carte « Petit jardinage » sous les quatre prestations. Admin › Tarifs : prix du jardinage modifiable. CGV : article 2 complété.
 - Une grille de prix déjà enregistrée garde ses valeurs ; le jardinage y est ajouté à son prix par défaut.
+
+## v1.17.1 — Métier de l'intervenant : ménage, jardinage ou les deux
+
+- À l'inscription, le candidat choisit « Vous proposez : du ménage / du petit jardinage / les deux ».
+- Dans son compte, rubrique « Mon métier », il peut changer à tout moment.
+- Dans l'admin, un menu « Métier » remplace la case 🌿 (et le formulaire de création d'un intervenant le demande aussi).
+- Le moteur respecte ce choix : un jardinier seul ne reçoit ni ménage ni bureaux ; un intervenant « ménage » ne reçoit pas de jardinage.
+- Les intervenants déjà inscrits restent « ménage ».

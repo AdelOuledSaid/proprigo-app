@@ -93,7 +93,7 @@ function candidates(db, booking, { withRefused = false } = {}) {
   };
   return workers
     .filter((w) => isActive(w) && (withRefused || !refused.has(w.user_id)))
-    .filter((w) => booking.service !== 'jardin' || w.jardin === 1) // jardinage : seulement les intervenants volontaires
+    .filter((w) => (booking.service === 'jardin' ? w.jardin === 1 : w.menage !== 0)) // chacun reçoit seulement les missions de son métier : ménage, jardinage ou les deux
     .map((w) => ({ ...w, refused: refused.has(w.user_id) }))
     .filter(isAvailable)
     .filter(isFree)

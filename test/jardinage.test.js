@@ -31,9 +31,16 @@ test('jardinage : seulement les intervenants volontaires, grille enregistrée co
     assert.ok(!engine.candidates(db, { ...b, service: 'jardin' }).some((w) => w.user_id === ines), 'pas volontaire : pas de jardinage');
     const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ email: 'ines@proprigo.test', password: 'demo-proprigo' }) });
     const cookie = login.headers.get('set-cookie').split(';')[0];
-    const r = await fetch(base + '/api/worker/skills', { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ jardin: true }) });
+    const r = await fetch(base + '/api/worker/skills', { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ metier: 'les2' }) });
     assert.equal(r.status, 200);
-    assert.ok(engine.candidates(db, { ...b, service: 'jardin' }).some((w) => w.user_id === ines), 'volontaire : reçoit le jardinage');
+    assert.ok(engine.candidates(db, { ...b, service: 'jardin' }).some((w) => w.user_id === ines), 'les deux : reçoit le jardinage');
+    assert.ok(engine.candidates(db, { ...b, service: 'menage' }).some((w) => w.user_id === ines), 'les deux : reçoit le ménage');
+    const set = (metier) => fetch(base + '/api/worker/skills', { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ metier }) });
+    await set('jardin');
+    assert.ok(!engine.candidates(db, { ...b, service: 'menage' }).some((w) => w.user_id === ines), 'jardinage seul : plus de ménage');
+    assert.ok(!engine.candidates(db, { ...b, service: 'bureau' }).some((w) => w.user_id === ines), 'jardinage seul : pas de bureaux');
+    assert.equal((await (await fetch(base + '/api/worker/skills', { headers: { Cookie: cookie } })).json()).metier, 'jardin');
+    assert.equal((await set('peinture')).status, 400);
     const cfg = await (await fetch(base + '/api/config')).json();
     assert.equal(cfg.prices.jardin, 42);
   } finally { app.server.close(); }

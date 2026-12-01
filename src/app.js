@@ -205,6 +205,10 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   for (const [c, t] of [['avatar', 'TEXT'], ['avatar_status', 'TEXT'], ['avatar_at', 'TEXT']]) if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === c)) db.exec(`ALTER TABLE workers ADD COLUMN ${c} ${t}`);
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'gender')) db.exec('ALTER TABLE workers ADD COLUMN gender TEXT'); // 'h' homme, sinon femme
   if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'jardin')) db.exec('ALTER TABLE workers ADD COLUMN jardin INTEGER NOT NULL DEFAULT 0'); // 1 : accepte les missions de jardinage
+  if (!db.prepare('PRAGMA table_info(workers)').all().some((x) => x.name === 'menage')) db.exec('ALTER TABLE workers ADD COLUMN menage INTEGER NOT NULL DEFAULT 1'); // 1 : accepte le ménage (tous les services sauf le jardinage)
+  // métiers choisis : 'menage', 'jardin' ou 'les2' → colonnes menage / jardin (au moins un des deux)
+  const SKILLS = { menage: [1, 0], jardin: [0, 1], les2: [1, 1] };
+  const skillOf = (w) => (w.menage && w.jardin ? 'les2' : w.jardin ? 'jardin' : 'menage');
   const genderOf = (wid) => (wid && (db.prepare('SELECT gender FROM workers WHERE user_id = ?').get(wid) || {}).gender === 'h' ? 'h' : 'f');
   const hasAvatar = (wid) => Boolean(wid && db.prepare("SELECT 1 FROM workers WHERE user_id = ? AND avatar IS NOT NULL AND avatar_status = 'valide'").get(wid));
   const bookingView = (b) => {
@@ -424,9 +428,10 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       db_.log(db, `Nouveau client parrainé (code ${refCode}) : ${REFERRAL_EUR} € offerts sur son premier ménage.`);
     }
     if (role === 'intervenante') {
-      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, gender) VALUES (?, ?, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f');
+      const [sm, sj] = SKILLS[body.metier] || SKILLS.menage;
+      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, gender, menage, jardin) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj);
       db_.setAvailability(db, id, db_.NEW_WORKER_WEEK);
-      db_.log(db, `Nouvelle candidature : ${name} (${statut === 'S' ? 'salariée' : 'indépendante'}, ${cp}).`);
+      db_.log(db, `Nouvelle candidature : ${name} (${statut === 'S' ? 'salariée' : 'indépendante'}, ${cp}, ${{ menage: 'ménage', jardin: 'jardinage', les2: 'ménage et jardinage' }[body.metier] || 'ménage'}).`);
     }
     const confirmPath = verificationLink(id);
     if (role === 'intervenante') mailer.send(email, 'Votre candidature Proprigo', `Bonjour ${name.split(' ')[0]}, merci pour votre candidature`, ["Première étape : confirmez votre adresse e-mail avec le bouton ci-dessous (lien valable 7 jours).", "Notre équipe vous contacte ensuite pour la suite : vérification de l'identité, entretien, formation.", 'Pensez à indiquer vos disponibilités dans votre espace.'], { label: 'Confirmer mon adresse', path: confirmPath });
@@ -2355,24 +2360,29 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
   });
 
   // ----- prestations acceptées par l'intervenant (jardinage : sur la base du volontariat) -----
+  const SKILL_MSG = { menage: 'Vous recevrez des missions de ménage uniquement.', jardin: 'Vous recevrez des missions de jardinage uniquement.', les2: 'Vous recevrez des missions de ménage et de jardinage.' };
+  const setSkill = (wid, metier) => {
+    const sk = SKILLS[metier];
+    if (!sk) throw new HttpError(400, 'Choisissez : ménage, jardinage ou les deux.');
+    db.prepare('UPDATE workers SET menage = ?, jardin = ? WHERE user_id = ?').run(sk[0], sk[1], wid);
+    engine.retryPending(db);
+  };
   route('GET', '/api/worker/skills', ({ user }) => {
     need(user, 'intervenante');
-    return { jardin: Boolean(workerProfile(user.id).jardin) };
+    const w = workerProfile(user.id);
+    return { metier: skillOf(w), menage: Boolean(w.menage), jardin: Boolean(w.jardin) };
   });
   route('POST', '/api/worker/skills', ({ user, body }) => {
     need(user, 'intervenante');
-    const on = body.jardin ? 1 : 0;
-    db.prepare('UPDATE workers SET jardin = ? WHERE user_id = ?').run(on, user.id);
-    db_.log(db, `${user.name} ${on ? 'accepte' : "n'accepte plus"} les missions de jardinage.`);
-    if (on) engine.retryPending(db);
-    return { ok: true, jardin: Boolean(on), message: on ? 'Vous recevrez aussi des missions de jardinage.' : 'Vous ne recevrez plus de missions de jardinage.' };
+    setSkill(user.id, body.metier);
+    db_.log(db, `${user.name} choisit : ${{ menage: 'ménage', jardin: 'jardinage', les2: 'ménage et jardinage' }[body.metier]}.`);
+    return { ok: true, metier: body.metier, message: SKILL_MSG[body.metier] };
   });
   route('POST', '/api/admin/workers/:id/skills', ({ user, id, body }) => {
     need(user, 'admin');
     if (!db.prepare('SELECT 1 FROM workers WHERE user_id = ?').get(id)) throw new HttpError(404, 'Intervenant introuvable.');
-    db.prepare('UPDATE workers SET jardin = ? WHERE user_id = ?').run(body.jardin ? 1 : 0, id);
-    if (body.jardin) engine.retryPending(db);
-    return { ok: true, message: body.jardin ? 'Jardinage activé pour cet intervenant.' : 'Jardinage retiré pour cet intervenant.' };
+    setSkill(id, body.metier);
+    return { ok: true, message: `Métier enregistré : ${{ menage: 'ménage', jardin: 'jardinage', les2: 'ménage et jardinage' }[body.metier]}.` };
   });
 
   // ----- espace propriétaires : logements -----
@@ -3576,7 +3586,8 @@ ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.
     db.exec('BEGIN IMMEDIATE');
     try {
       const id = db_.createUser(db, { role: 'intervenante', email, name, password, phone: str(body.phone, 20) });
-      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, step, gender) VALUES (?, ?, ?, ?, 0, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f');
+      const [sm, sj] = SKILLS[body.metier] || SKILLS.menage;
+      db.prepare('INSERT INTO workers (user_id, statut, cp, rate, step, gender, menage, jardin) VALUES (?, ?, ?, ?, 0, ?, ?, ?)').run(id, statut, cp, rate, body.gender === 'h' ? 'h' : 'f', sm, sj);
       db_.setAvailability(db, id, db_.NEW_WORKER_WEEK);
       db.exec('COMMIT');
       db_.log(db, `Intervenante créée par administration : ${name} (validation nécessaire).`);
