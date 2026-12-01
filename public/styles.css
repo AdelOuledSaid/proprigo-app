@@ -1088,7 +1088,11 @@ details.history[open] > summary { margin-bottom: 12px; }
 .cal-day:disabled { cursor: default; }
 .cal-dot.chosen { background: var(--blue); color: #fff; border-color: var(--blue); line-height: 1; }
 .cal-day[aria-pressed="true"] .cal-dot.chosen { border: 1.5px solid var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
-.bk-cal-sel { margin: 10px 0 0; text-align: center; text-transform: capitalize; }
+.bk-cal-sel { display: block; text-transform: capitalize; }
+.cal-num { font-size: 12px !important; font-weight: 600 !important; margin-top: -2px; color: var(--muted, #5b6380); }
+.cal-dot.jardin { background: #e3f4d2; } .cal-item.jardin .cal-ico { background: #e3f4d2; }
+.cal-dot.has.chosen { color: inherit; background: #fff; box-shadow: 0 0 0 3px var(--blue); border: 1.5px solid #fff; }
+.cal-item.chosen-item { background: #fff; border: 1.5px solid var(--blue); }
 .slot-part { margin: 10px 0 6px; font-size: 14px; font-weight: 700; color: var(--muted, #5b6380); }
 .slot-part:first-child { margin-top: 0; }
 .times button.pref, .pref-dot { position: relative; }

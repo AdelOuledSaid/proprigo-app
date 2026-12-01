@@ -756,8 +756,15 @@
       const lastDay = isoAdd(today, 120);
       if (!draft.date || draft.date < today) draft.date = today;
       if (!draft.calWeek) draft.calWeek = monday(draft.date);
+      // comme dans l'espace intervenant : une icône par type de ménage (ceux déjà prévus + celui qu'on réserve)
+      const ICON = { menage: '🏠', airbnb: '🧳', grand: '🧽', bureau: '🏢', jardin: '🌿' };
+      const planned = {};
+      (past || []).filter((b) => b.status !== 'annulee' && b.date >= today).forEach((b) => { (planned[b.date] = planned[b.date] || []).push(b); });
+      Object.values(planned).forEach((l) => l.sort((a, b) => a.time.localeCompare(b.time)));
       const paintCal = () => {
         const days = Array.from({ length: 7 }, (_, i) => isoAdd(draft.calWeek, i));
+        const used = [...new Set([draft.service, ...days.flatMap((d) => (planned[d] || []).map((b) => b.service))])].filter((k) => ICON[k]);
+        const sel = planned[draft.date] || [];
         const month = new Date(days[3] + 'T12:00:00Z').toLocaleDateString(LOC(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
         const canPrev = draft.calWeek > monday(today);
         const canNext = isoAdd(draft.calWeek, 7) <= lastDay;
@@ -769,9 +776,18 @@
             const label = new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
             return `<button type="button" class="cal-day" data-date="${d}" aria-pressed="${d === draft.date}" aria-label="${esc(label)}" ${off ? 'disabled' : ''}>
               <small>${esc(new Date(d + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'narrow', timeZone: 'UTC' }))}</small>
-              <span class="cal-dot ${off ? 'na' : ''} ${d === today ? 'today' : ''} ${d === draft.date ? 'chosen' : ''}">${Number(d.slice(8))}</span></button>`;
+              ${(() => {
+                const it = planned[d] || []; const mine = d === draft.date;
+                const key = mine ? draft.service : it[0] && it[0].service;
+                const n = it.length + (mine ? 1 : 0);
+                return `<span class="cal-dot ${off ? 'na' : ''} ${key ? `has ${key}` : ''} ${d === today ? 'today' : ''} ${mine ? 'chosen' : ''}">${key ? (ICON[key] || '🧽') : Number(d.slice(8))}${n > 1 ? `<em>${n}</em>` : ''}</span>${key ? `<small class="cal-num">${Number(d.slice(8))}</small>` : ''}`;
+              })()}</button>`;
           }).join('')}</div>
-          <p class="small muted bk-cal-sel">${esc(new Date(draft.date + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</p>`;
+          ${used.length ? `<p class="cal-legend">${used.map((k) => `<span>${ICON[k]} ${esc(SERVICE[k] || k)}</span>`).join('')}</p>` : ''}
+          <div class="cal-detail"><b class="bk-cal-sel">${esc(new Date(draft.date + 'T12:00:00Z').toLocaleDateString(LOC(), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</b>
+            <div class="cal-item ${draft.service} chosen-item"><span class="cal-ico" aria-hidden="true">${ICON[draft.service] || '🧽'}</span><span><b>${esc(SERVICE[draft.service] || '')}${draft.time ? ` · ${esc(draft.time)}` : ''}</b><small>${draft.time ? 'Votre nouvelle réservation' : 'Choisissez l\'heure plus bas'}</small></span></div>
+            ${sel.map((b) => `<a class="cal-item ${b.service}" href="#/mes-reservations"><span class="cal-ico" aria-hidden="true">${ICON[b.service] || '🧽'}</span><span><b>${esc(b.time)} · ${esc(SERVICE[b.service] || '')}</b><small>Déjà prévu${b.hours ? ` · ${String(b.hours).replace('.', ',')} h` : ''}</small></span></a>`).join('')}
+          </div>`;
         $app.querySelectorAll('[data-cw]').forEach((b) => b.onclick = () => { draft.calWeek = isoAdd(draft.calWeek, Number(b.dataset.cw)); paintCal(); });
         $app.querySelectorAll('#bkCal [data-date]').forEach((b) => b.onclick = () => { save(); draft.date = b.dataset.date; draft.time = null; draft.urgent = false; setTimeout(step2, 0); });
       };
@@ -810,7 +826,7 @@
                ${p ? `<p class="small muted" style="margin:8px 0 0">${allPref ? `${esc(p.name)} est disponible sur tous ces horaires` : `<span class="pref-dot" aria-hidden="true"></span> ${esc(p.name)} est disponible à ces heures`} (sous réserve de confirmation).</p>` : ''}`
             : '<p class="msg warn">Aucun créneau proposé pour cette date. Essayez une autre date.</p>';
           pref.innerHTML = p && draft.time && !p.slots.includes(draft.time) ? `<p class="notice"><b>${esc(p.name)} n'est pas libre à ${esc(draft.time)}.</b> L'équipe recherchera une intervenante et vous confirmera son attribution.${p.slots.length ? ` Choisissez une heure marquée ★ pour l'avoir.` : ` Elle n'est pas libre ce jour-là.`}</p>` : '';
-          box.querySelectorAll('[data-time]').forEach((b) => b.onclick = () => { draft.time = b.dataset.time; paintSlots(); });
+          box.querySelectorAll('[data-time]').forEach((b) => b.onclick = () => { draft.time = b.dataset.time; paintSlots(); paintCal(); });
         };
         paintSlots();
       } else box.innerHTML = '<p class="msg">Entrez le code postal pour voir les créneaux proposés.</p>';

@@ -254,3 +254,10 @@ Corrigé :
 - Facture déjà réglée : « Total payé » au lieu de « Total à payer » (« Total à payer » reste seulement pour un virement pas encore reçu).
 - Facture : la phrase « attestation fiscale … à confirmer par l'expert-comptable » est retirée (elle promettait un crédit d'impôt pas encore ouvert). Le texte officiel s'affichera dès la déclaration services à la personne enregistrée dans l'admin.
 - Adresse : « 12 rue » seul est refusé ; il faut le numéro et le nom de la rue.
+
+## v1.17.4 — Calendrier de réservation avec icônes (comme l'espace intervenant)
+
+- Chaque jour montre l'icône du ménage : 🏠 ménage, 🏢 bureaux, 🧳 Airbnb, 🧽 grand nettoyage, 🌿 jardinage ; le numéro du jour s'affiche dessous.
+- Les ménages déjà prévus du client apparaissent sur leur jour (pastille de couleur, chiffre orange s'il y en a plusieurs).
+- Le jour choisi est entouré en bleu avec l'icône du service réservé ; légende des icônes sous la semaine.
+- Sous le calendrier : le détail du jour (la nouvelle réservation et les ménages déjà prévus, avec un lien vers « Mes réservations »).
