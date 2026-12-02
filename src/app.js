@@ -1189,7 +1189,16 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     }
     afterPaid(ids);
   }
-  async function settleIntent(piId) {
+  // Deux messages pour le même paiement (webhook + retour du client, ou deux webhooks) : le second attend le premier
+  // au lieu d'encaisser en même temps.
+  const settling = new Map();
+  function settleIntent(piId) {
+    if (settling.has(piId)) return settling.get(piId);
+    const p = settleIntentNow(piId).finally(() => settling.delete(piId));
+    settling.set(piId, p);
+    return p;
+  }
+  async function settleIntentNow(piId) {
     const pi = await stripePay.getIntent(piId);
     if (pi.status !== 'requires_capture' && pi.status !== 'succeeded') return;
     const ids = idsOf(pi.metadata);

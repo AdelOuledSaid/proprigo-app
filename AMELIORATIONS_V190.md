@@ -305,3 +305,8 @@ Corrigé :
 
 - Inscription d'un intervenant indépendant ou en coopérative : la case « Votre tarif horaire, facturé à Proprigo » est préremplie à 20 € (avant : 22 €). Il reste libre de mettre un autre montant (15 à 40 €).
 - Admin, création d'un compte : exemple du tarif à 20 €.
+
+## v1.18.3 — Correction : « Stripe capture failed: idempotency_key_in_use »
+
+- Cause : deux messages Stripe pour le même paiement arrivaient en même temps et tentaient d'encaisser ensemble ; Stripe répondait au second « encaissement déjà en cours ». Aucun paiement perdu ni débité deux fois, mais une erreur dans les journaux et Stripe renvoyait le message plus tard.
+- Correction : sur le serveur, un même paiement n'est traité qu'une fois à la fois (le second message attend le premier) ; et si Stripe répond « déjà en cours », on attend quelques secondes que l'encaissement se termine au lieu de signaler une erreur. Un vrai refus de carte reste une erreur. Test `stripe-capture-occupee`.

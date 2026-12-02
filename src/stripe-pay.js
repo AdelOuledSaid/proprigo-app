@@ -216,10 +216,18 @@ async function captureIntent(pi) {
   if (!validPi(pi)) throw new Error('Invalid payment intent');
   const r = await stripeCall('POST', `/v1/payment_intents/${pi}/capture`, new URLSearchParams(), `proprigo-capture-${pi}`);
   if (r.ok && r.body.status === 'succeeded') return r.body;
-  const now = await getIntent(pi); // déjà encaissé lors d'un essai précédent ?
-  if (now.status === 'succeeded') return now;
-  throw new Error(`Stripe capture failed: ${r.body.error?.code || now.status}`);
+  // « idempotency_key_in_use » : un autre message Stripe encaisse ce même paiement au même moment.
+  // Ce n'est pas un échec : on attend un peu que le premier encaissement se termine.
+  const busy = r.body.error?.code === 'idempotency_key_in_use';
+  for (let i = 0; i < (busy ? 5 : 1); i += 1) {
+    if (busy) await new Promise((ok) => setTimeout(ok, captureIntent.waitMs * (i + 1)));
+    const now = await getIntent(pi); // déjà encaissé lors d'un essai précédent ?
+    if (now.status === 'succeeded') return now;
+    if (i === (busy ? 4 : 0)) throw new Error(`Stripe capture failed: ${r.body.error?.code || now.status}`);
+  }
+  throw new Error('Stripe capture failed');
 }
+captureIntent.waitMs = 700; // 0,7 s, 1,4 s, 2,1 s… (environ 10 s au plus)
 async function cancelIntent(pi) {
   if (!validPi(pi)) throw new Error('Invalid payment intent');
   const r = await stripeCall('POST', `/v1/payment_intents/${pi}/cancel`, new URLSearchParams({ cancellation_reason: 'duplicate' }), `proprigo-cancel-${pi}`);
