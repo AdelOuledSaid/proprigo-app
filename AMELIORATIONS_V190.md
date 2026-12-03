@@ -320,3 +320,13 @@ Corrigé :
 - Alerte e-mail au responsable, une seule fois par an à 25 % puis à 30 % (seulement après la déclaration SAP et au-delà de 3 000 € HT de CA).
 - Route `GET /api/admin/sap-share?month=AAAA-MM` (responsable seulement).
 - Test : `test/part-hors-sap.test.js` (141 tests au total).
+
+## v1.18.5 — Ménage passé sans être terminé dans l'appli
+
+- **Espace intervenante** : pour un ménage dont la date est passée et qui n'a pas été commencé, un bouton « ✓ Je l'ai fait : prévenir Proprigo » remplace le message « les boutons apparaîtront le jour de la mission ». Le responsable reçoit un e-mail. Le ménage n'est pas compté tant que l'équipe n'a pas confirmé.
+- **Admin, À traiter** : nouvelle ligne pour chaque ménage passé non terminé, avec trois boutons : « ✓ Confirmer : fait », « 📅 Déplacer », « Absence non prévenue ».
+- **Admin, Réservations** : bouton « 📅 Déplacer » sur tout ménage pas encore terminé ni annulé, et « ✓ Fait » sur un ménage passé.
+- **Confirmer : fait** : le ménage passe « terminé » (paie de l'intervenante, parrainage, demande d'avis au client).
+- **Déplacer** : nouvelle date et heure à venir, même prix, rien à payer en plus. La même intervenante est gardée si elle est libre ; sinon le ménage repart à attribuer. Client et intervenante prévenus par e-mail.
+- Routes : `POST /api/worker/missions/:id/late-done`, `POST /api/admin/bookings/:id/done`, `POST /api/admin/bookings/:id/move`.
+- Test : `test/menage-passe.test.js` (142 tests au total).

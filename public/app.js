@@ -1689,6 +1689,11 @@
     const act = (b) => {
       if (b.status === 'en_cours') return `<div class="next-step"><button class="btn primary full" data-act="finish" data-id="${b.id}">✅ Terminer le ménage</button></div>`;
       if (b.status !== 'attribuee') return '';
+      if (b.date < todayParis()) return b.late_claim_at
+        ? `<div class="next-step late-box"><p class="step-done">✓ Vous avez prévenu Proprigo que ce ménage est fait.</p><p class="small muted next-hint">Il sera compté dans votre paie dès la confirmation.</p></div>`
+        : `<div class="next-step late-box"><p class="small" style="margin:0 0 8px"><b>Ce ménage était prévu le ${dateFr(b.date)}</b> et n'a pas été commencé dans l'appli.</p>
+          <button class="btn primary full" data-act="late-done" data-id="${b.id}">✓ Je l'ai fait : prévenir Proprigo</button>
+          <p class="small muted next-hint">Pas fait ? Écrivez à Proprigo dans les messages de la mission : l'équipe va le déplacer.</p></div>`;
       if (b.date !== todayParis()) return '<p class="small muted next-hint">Les boutons « Je pars », « Je suis arrivée » et « Commencer » apparaîtront le jour de la mission.</p>';
       if (!b.on_way_at && !b.arrived_at) return `<div class="next-step"><button class="btn blue full" data-act="onway" data-id="${b.id}">🚶 Je pars</button>
         <p class="small muted next-hint">Le client est prévenu de votre arrivée. Déjà sur place ? <button type="button" class="linkish" data-act="start" data-id="${b.id}">Commencer le ménage</button></p></div>`;
@@ -1844,8 +1849,12 @@
     const ob = await api('GET', '/api/admin/outbox').catch(() => ({ list: [] }));
     const bk = await api('GET', '/api/admin/backups').catch(() => ({ enabled: false, list: [] }));
     const in3 = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
+    const today = todayParis();
+    const overdue = r.bookings.filter((b) => ['en_attente', 'proposee', 'attribuee', 'en_cours'].includes(b.status) && b.date < today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const todo = [
-      ...r.bookings.filter((b) => ['en_attente', 'proposee'].includes(b.status) && b.paid && (b.date <= in3 || (r.manualAssign && b.status === 'en_attente'))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+      ...overdue.map((b) => `<li class="urgent"><span><b>${b.late_claim_at ? `${esc(b.worker_name || 'L\'intervenante')} dit l'avoir fait` : b.worker_id ? 'Ménage passé, pas terminé dans l\'appli' : 'Ménage passé sans intervenante'}</b> · n° ${b.id}, ${dateFr(b.date)} ${esc(b.time)}, ${esc(b.cp)}${b.worker_name && !b.late_claim_at ? ` · ${esc(b.worker_name)}` : ''}</span>
+        <span class="row" style="gap:6px;flex-wrap:wrap">${b.worker_id ? `<button class="btn ${b.late_claim_at ? 'blue' : 'ghost'}" data-done="${b.id}">✓ Confirmer : fait</button>` : ''}<button class="btn ghost" data-move="${b.id}" data-date="${b.date}" data-time="${esc(b.time)}">📅 Déplacer</button>${b.worker_id ? `<button class="btn ghost warn-ghost" data-noshow="${b.id}">Absence non prévenue</button>` : ''}</span><div class="move-box" id="mv-${b.id}"></div></li>`),
+      ...r.bookings.filter((b) => ['en_attente', 'proposee'].includes(b.status) && b.paid && b.date >= today && (b.date <= in3 || (r.manualAssign && b.status === 'en_attente'))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
         .map((b) => `<li class="${b.status === 'en_attente' ? 'urgent' : ''}"><span><b>${b.status === 'en_attente' ? (b.paid ? 'Payée — intervenante à attribuer' : 'Paiement en attente') : 'En attente d\'acceptation'}</b> · réservation n° ${b.id}, ${dateFr(b.date)} ${esc(b.time)}, ${esc(b.cp)}</span><button class="btn ghost" data-goto-bk="${b.id}">Choisir l'intervenante</button><div id="todo-pick-${b.id}" style="flex-basis:100%"></div></li>`),
       ...(r.icalFlagged || []).map((x) => `<li class="urgent"><span><b>Séjour disparu du calendrier</b> · ménage n° ${x.id}${x.home_name ? ` (${esc(x.home_name)})` : ''}, ${dateFr(x.date)} ${esc(x.time)}. Vérifiez avec le client.</span><span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" data-ikeep="${x.id}">Garder</button><button class="btn ghost" data-icancel="${x.id}">Annuler et rembourser</button></span></li>`),
       `<li class="${r.quoteRequests ? 'urgent' : ''}"><span><b>Devis professionnels</b> · ${r.quoteRequests ? `${r.quoteRequests} à traiter` : 'demandes, devis envoyés et acceptés'}</span><button class="btn ghost" id="openDevis">Voir</button></li>`,
@@ -1898,7 +1907,7 @@
         <thead><tr><th>N°</th><th>Prestation</th><th>Date</th><th>Code postal</th><th>Intervenante</th><th>État</th><th class="n">Prix TTC</th><th>Paiement</th><th></th></tr></thead>
         <tbody>${r.bookings.map((b) => `<tr class="bkrow"><td data-l="N°"><b>n° ${b.id}</b></td><td data-l="Prestation">${esc(label(b))}${b.kit ? ' <span class="pill">matériel</span>' : ''}</td><td data-l="Date">${dateFr(b.date)} ${esc(b.time)}</td><td data-l="Code postal">${esc(b.cp)}</td>
           <td data-l="Intervenante">${b.worker_name ? esc(b.worker_name) : '<span class="muted">–</span>'}</td><td data-l="État">${pill(b.status)}${b.rating ? ' ' + '★'.repeat(b.rating) : ''}</td><td class="n" data-l="Prix TTC">${eur(b.total)}</td><td class="small" data-l="Paiement">${PAY[b.payment_status] || ''}</td>
-          <td class="acts">${['en_attente', 'proposee', 'attribuee'].includes(b.status) && b.paid ? `<button class="btn ghost" data-pick="${b.id}">Choisir l'intervenante</button>` : ''}${b.worker_id && ['attribuee', 'en_cours'].includes(b.status) && b.date <= todayParis() ? `<button class="btn ghost warn-ghost" data-noshow="${b.id}">Absence non prévenue</button>` : ''}${owner && b.payment_status === 'a_rembourser' ? `<button class="btn blue" data-srefund="${b.id}" data-amount="${eur(b.refund_amount ?? b.total)}">Rembourser ${eur(b.refund_amount ?? b.total)}</button><button class="btn ghost" data-refund="${b.id}">Déjà remboursé dans Stripe</button>` : ''}<button class="btn ghost" data-cfile="${b.client_id}">Fiche client</button><button class="btn ghost" data-thread="${b.id}">Messages${b.messages ? ` (${b.messages})` : ''}</button></td></tr><tr class="threadrow"><td colspan="9" style="padding:0;border:0"><div id="thread-${b.id}"></div></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Aucune réservation.</td></tr>'}</tbody>
+          <td class="acts">${['en_attente', 'proposee', 'attribuee'].includes(b.status) && b.paid ? `<button class="btn ghost" data-pick="${b.id}">Choisir l'intervenante</button>` : ''}${b.worker_id && ['attribuee', 'en_cours'].includes(b.status) && b.date < todayParis() ? `<button class="btn ghost" data-done="${b.id}">✓ Fait</button>` : ''}${['en_attente', 'proposee', 'attribuee', 'en_cours'].includes(b.status) ? `<button class="btn ghost" data-move="${b.id}" data-date="${b.date}" data-time="${esc(b.time)}">📅 Déplacer</button>` : ''}${b.worker_id && ['attribuee', 'en_cours'].includes(b.status) && b.date <= todayParis() ? `<button class="btn ghost warn-ghost" data-noshow="${b.id}">Absence non prévenue</button>` : ''}${owner && b.payment_status === 'a_rembourser' ? `<button class="btn blue" data-srefund="${b.id}" data-amount="${eur(b.refund_amount ?? b.total)}">Rembourser ${eur(b.refund_amount ?? b.total)}</button><button class="btn ghost" data-refund="${b.id}">Déjà remboursé dans Stripe</button>` : ''}<button class="btn ghost" data-cfile="${b.client_id}">Fiche client</button><button class="btn ghost" data-thread="${b.id}">Messages${b.messages ? ` (${b.messages})` : ''}</button></td></tr><tr class="threadrow"><td colspan="9" style="padding:0;border:0"><div id="thread-${b.id}"></div></td></tr>`).join('') || '<tr><td colspan="9" class="muted">Aucune réservation.</td></tr>'}</tbody>
       </table></div></section>
       ${r.incidents.length ? `<section class="card" id="sec-incidents" data-tab="todo"><h2>Problèmes signalés par les clients</h2>${r.incidents.map((x) => `
         <div class="row box" style="margin-top:8px"><div><b>Réservation n° ${x.booking_id}</b> · ${dateFr(x.date)} ${esc(x.time)} · ${esc(x.cp)}<br>${esc(x.text)}</div>
@@ -2573,6 +2582,27 @@
       const box = document.getElementById(`thread-${btn.dataset.thread}`);
       if (box.innerHTML) { box.innerHTML = ''; return; }
       openThread(box, btn.dataset.thread).catch((e) => toast(e.message));
+    });
+    $app.querySelectorAll('[data-done]').forEach((b) => b.onclick = async () => {
+      if (!confirm(`Confirmer que le ménage n° ${b.dataset.done} a bien eu lieu ?\n\nIl passe « terminé » : il compte dans la paie de l'intervenante et le client peut donner son avis.`)) return;
+      try { const r2 = await api('POST', `/api/admin/bookings/${b.dataset.done}/done`, {}); toast(r2.message); route(); } catch (e) { toast(e.message); }
+    });
+    $app.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
+      const id = b.dataset.move;
+      const host = document.getElementById(`mv-${id}`) || document.getElementById(`thread-${id}`);
+      if (!host) return;
+      if (host.querySelector('.move-form')) { host.innerHTML = ''; return; }
+      const tomorrow = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+      host.innerHTML = `<form class="box row move-form" style="flex-wrap:wrap;gap:10px;align-items:end;margin-top:8px">
+        <label>Nouvelle date<input type="date" name="date" min="${todayParis()}" value="${b.dataset.date >= todayParis() ? b.dataset.date : tomorrow}" required></label>
+        <label>Heure<input type="time" name="time" step="1800" value="${esc(b.dataset.time || '10:00')}" required></label>
+        <button class="btn blue">Déplacer le ménage</button>
+        <p class="small muted" style="flex-basis:100%;margin:0">Même prix. Le client et l'intervenante sont prévenus par e-mail. Si elle n'est pas libre, le ménage repart à attribuer.</p></form>`;
+      host.querySelector('form').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const f = ev.target;
+        try { const r2 = await api('POST', `/api/admin/bookings/${id}/move`, { date: f.date.value, time: f.time.value }); toast(r2.message); route(); } catch (e) { toast(e.message); }
+      };
     });
     $app.querySelectorAll('[data-noshow]').forEach((b) => b.onclick = async () => {
       const note = prompt("Absence non prévenue de l'intervenante : la mission repart à attribuer et l'absence compte pour son niveau (pas de Platine pendant 6 mois).\n\nNote interne (facultatif) :", '');

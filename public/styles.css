@@ -1148,3 +1148,8 @@ article.card.flash { animation: bkFlash 1.4s ease-out; }
 .sap-share.attention .sap-bar i { background: #e0a100; }
 .sap-share.depasse { border: 1.5px solid #d64545; }
 .sap-share.depasse .sap-bar i { background: #d64545; }
+
+/* v1.18.5 : ménage passé non terminé */
+.late-box { border-left: 3px solid #e0a100; padding-left: 10px; }
+.todo li .move-box { flex-basis: 100%; }
+.todo li { flex-wrap: wrap; }

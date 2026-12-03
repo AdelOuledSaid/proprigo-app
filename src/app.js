@@ -202,6 +202,8 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   const displayName = (name) => { const [first, ...rest] = String(name || '').trim().split(/\s+/); const last = rest.join(' '); return last ? `${first} ${last[0].toUpperCase()}.` : first; };
   // intervenante demandée par le client au moment de réserver
   if (!db.prepare('PRAGMA table_info(bookings)').all().some((x) => x.name === 'want_worker_id')) db.exec('ALTER TABLE bookings ADD COLUMN want_worker_id INTEGER');
+  // v1.18.5 : l'intervenante a oublié de cliquer et déclare après coup avoir fait le ménage (à confirmer par l'équipe)
+  if (!db.prepare('PRAGMA table_info(bookings)').all().some((x) => x.name === 'late_claim_at')) db.exec('ALTER TABLE bookings ADD COLUMN late_claim_at TEXT');
   // le client ne peut demander qu'une intervenante déjà venue chez lui
   const pastWorker = (clientId, wid) => Boolean(wid && db.prepare("SELECT 1 FROM bookings WHERE client_id = ? AND worker_id = ? AND status = 'terminee'").get(clientId, Number(wid)));
   // photo de profil des intervenantes
@@ -3888,6 +3890,66 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
   // ----- absence non prévenue : comptée dans le niveau (pas de Platine avec une absence sur 6 mois) -----
   db.exec(`CREATE TABLE IF NOT EXISTS worker_absences (id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
     worker_id INTEGER NOT NULL REFERENCES users(id), note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), created_by INTEGER)`);
+  // ----- ménage dont la date est passée sans être terminé dans l'appli -----
+  // 1) l'intervenante l'a bien fait mais a oublié de cliquer : elle le signale, l'équipe confirme
+  route('POST', '/api/worker/missions/:id/late-done', ({ user, id }) => {
+    need(user, 'intervenante');
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ? AND worker_id = ?').get(id, user.id);
+    if (!b || b.status !== 'attribuee') throw new HttpError(409, 'Mission introuvable ou déjà terminée.');
+    if (b.date >= pricing.todayParis(now())) throw new HttpError(409, 'Le jour du ménage, utilisez les boutons « Commencer » puis « Terminer ».');
+    if (b.late_claim_at) return { ok: true, message: 'Proprigo est déjà prévenu. Merci !' };
+    db.prepare("UPDATE bookings SET late_claim_at = datetime('now') WHERE id = ?").run(id);
+    db_.log(db, `Réservation n° ${id} : ${user.name} déclare avoir fait le ménage du ${fr(b.date)} (à confirmer).`);
+    for (const to of ownerEmails()) mailer.send(to, `Ménage n° ${id} à confirmer`, 'Ménage déclaré fait après coup', [`${user.name} indique avoir fait le ménage n° ${id} du ${fr(b.date)} à ${b.time} (${b.cp}), sans l'avoir terminé dans l'appli.`, 'Vérifiez avec le client si besoin, puis cliquez sur « Confirmer : fait » dans « À traiter ».'], { label: 'Ouvrir l\'admin', path: '/#/admin' });
+    return { ok: true, message: 'Merci, Proprigo est prévenu. Le ménage sera compté dès la confirmation.' };
+  });
+  // 2) l'équipe confirme qu'il a eu lieu : il passe « terminé » (paie de l'intervenante, avis du client…)
+  route('POST', '/api/admin/bookings/:id/done', ({ user, id }) => {
+    needStaff(user);
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+    if (!b || !b.worker_id) throw new HttpError(409, 'Aucune intervenante sur ce ménage : déplacez-le ou attribuez-le d\'abord.');
+    if (!['attribuee', 'en_cours'].includes(b.status)) throw new HttpError(409, 'Seulement pour un ménage prévu, pas déjà terminé ni annulé.');
+    if (b.date > pricing.todayParis(now())) throw new HttpError(409, 'Ce ménage n\'a pas encore eu lieu.');
+    db.prepare("UPDATE bookings SET status = 'terminee', finished_at = COALESCE(finished_at, datetime('now')), late_claim_at = NULL WHERE id = ?").run(id);
+    rewardSponsor(b.client_id);
+    const w = db.prepare('SELECT name FROM users WHERE id = ?').get(b.worker_id);
+    const cl = db.prepare('SELECT email FROM users WHERE id = ?').get(b.client_id);
+    db_.log(db, `Réservation n° ${id} : marquée terminée par ${user.name} (ménage du ${fr(b.date)}, ${w ? w.name : 'intervenante'}).`);
+    if (cl) mailer.send(cl.email, 'Votre ménage est terminé', 'Votre ménage est terminé', [`Le ménage du ${fr(b.date)} est noté comme fait.`, 'Donnez votre avis en un clic. Un souci ? Signalez-le depuis vos réservations.'], { label: 'Donner mon avis', path: '/#/mes-reservations' });
+    return { ok: true, message: `Ménage n° ${id} marqué terminé.` };
+  });
+  // 3) il n'a pas eu lieu : l'équipe le déplace à une nouvelle date (même prix, client déjà payé)
+  route('POST', '/api/admin/bookings/:id/move', ({ user, id, body }) => {
+    needStaff(user);
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
+    if (!b) throw new HttpError(404, 'Réservation introuvable.');
+    if (!['en_attente', 'proposee', 'attribuee', 'en_cours'].includes(b.status)) throw new HttpError(409, 'Seulement pour un ménage pas encore terminé ni annulé.');
+    const date = str(body.date, 10); const time = str(body.time, 5);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new HttpError(400, 'Date invalide.');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new HttpError(400, 'Heure invalide.');
+    if (hoursBefore({ date, time }) <= 0) throw new HttpError(400, 'Choisissez une date et une heure à venir.');
+    if (date === b.date && time === b.time) throw new HttpError(400, 'C\'est déjà la date prévue.');
+    const list = engine.candidates(db, { ...b, date, time }, { anyDistance: true });
+    const keep = b.worker_id && list.some((w) => w.user_id === b.worker_id);
+    const old = { date: b.date, time: b.time, worker: b.worker_id };
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare("UPDATE bookings SET date = ?, time = ?, on_way_at = NULL, arrived_at = NULL, eta_at = NULL, late_claim_at = NULL, status = ? WHERE id = ?").run(date, time, keep ? 'attribuee' : 'en_attente', id);
+      if (!keep) { db.prepare('UPDATE bookings SET worker_id = NULL WHERE id = ?').run(id); db.prepare('DELETE FROM offers WHERE booking_id = ?').run(id); }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    if (!keep && (b.paid || ['virement', 'prelevement'].includes(b.payment_status))) { try { engine.assign(db, id); } catch { /* l'équipe choisira */ } }
+    const nb = db.prepare('SELECT worker_id, status FROM bookings WHERE id = ?').get(id);
+    const cl = db.prepare('SELECT email FROM users WHERE id = ?').get(b.client_id);
+    const quand = `${fr(date)} à ${time}`;
+    db_.log(db, `Réservation n° ${id} déplacée par ${user.name} : ${fr(old.date)} ${old.time} → ${quand}${keep ? ' (même intervenante)' : ' (intervenante à choisir)'}.`);
+    if (cl) mailer.send(cl.email, 'Votre ménage a une nouvelle date', 'Nouvelle date pour votre ménage', [`Votre ménage prévu le ${fr(old.date)} à ${old.time} est déplacé au ${quand}.`, 'Le prix ne change pas et vous n\'avez rien à payer en plus.', 'Cette date ne vous convient pas ? Répondez dans les messages de la réservation.'], { label: 'Voir ma réservation', path: '/#/mes-reservations' });
+    if (old.worker) {
+      const w = db.prepare('SELECT email FROM users WHERE id = ?').get(old.worker);
+      if (w) mailer.send(w.email, keep ? `Mission n° ${id} déplacée` : `Mission n° ${id} retirée`, keep ? 'Nouvelle date pour une mission' : 'Mission retirée de votre planning', keep ? [`La mission n° ${id} du ${fr(old.date)} est déplacée au ${quand}.`] : [`La mission n° ${id} du ${fr(old.date)} a été déplacée à une date où vous n'êtes pas disponible. Elle ne figure plus dans votre planning.`], { label: 'Mes missions', path: '/#/intervenante' });
+    }
+    return { ok: true, message: `Ménage n° ${id} déplacé au ${quand}. ${keep ? 'Même intervenante.' : nb.worker_id ? 'Proposé à une autre intervenante.' : 'Choisissez l\'intervenante dans « À traiter ».'}` };
+  });
   route('POST', '/api/admin/bookings/:id/no-show', ({ user, id, body }) => {
     needStaff(user);
     const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(id);
