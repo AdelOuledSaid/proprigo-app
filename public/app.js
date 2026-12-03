@@ -2292,7 +2292,15 @@
       let d;
       try { d = await api('GET', `/api/admin/payments${month ? `?month=${month}` : ''}`); } catch (e) { box.innerHTML = `<h2>Paiements et remboursements</h2><p class="err">${esc(e.message)}</p>`; return; }
       const open = d.disputes.filter((x) => x.open);
-      box.innerHTML = `<h2>Paiements et remboursements</h2>
+      let sap = null;
+      try { sap = await api('GET', `/api/admin/sap-share?month=${encodeURIComponent(d.month)}`); } catch { /* responsable seulement */ }
+      const sapCard = sap && sap.totalHT ? `<div class="card sap-share ${sap.niveau}" style="margin:0 0 14px;padding:14px">
+          <div class="row" style="align-items:baseline"><h3 style="margin:0">Part hors services à la personne · ${sap.year}</h3><b class="sap-pct">${String(sap.part).replace('.', ',')} %</b></div>
+          <div class="sap-bar" role="img" aria-label="Part hors services à la personne : ${String(sap.part).replace('.', ',')} % sur 30 % autorisés"><i style="width:${Math.min(100, (sap.part / 40) * 100)}%"></i><s style="left:75%"></s></div>
+          <p class="small" style="margin:6px 0 0">${sap.niveau === 'depasse' ? '⚠️ Au-dessus de 30 % : vos clients particuliers risquent de perdre le crédit d\'impôt. Parlez-en à votre comptable.' : sap.niveau === 'attention' ? `Attention, vous approchez des 30 %. Encore environ <b>${cents(sap.margeHorsHT)}</b> HT possibles hors services à la personne cette année.` : `Tout va bien. Encore environ <b>${cents(sap.margeHorsHT)}</b> HT possibles hors services à la personne cette année.`}</p>
+          <p class="small muted" style="margin:4px 0 0">Du 1er janvier à fin ${esc(new Date(d.month + '-15T12:00:00Z').toLocaleDateString(LOC(), { month: 'long', timeZone: 'UTC' }))} : services à la personne (ménage, grand nettoyage, jardinage) ${cents(sap.sapHT)} HT · hors services à la personne (bureaux, Airbnb) ${cents(sap.horsSapHT)} HT. Limite : 30 % sur l'année civile, avec une comptabilité séparée.${sap.declare ? '' : ' (Le crédit d\'impôt s\'appliquera après votre déclaration services à la personne.)'}</p>
+        </div>` : '';
+      box.innerHTML = `<h2>Paiements et remboursements</h2>${sapCard}
         ${d.disputes.length ? `<div class="card ${open.length ? 'dispute-open' : ''}" style="margin:0 0 14px;padding:14px"><h3>Contestations bancaires${open.length ? ` · <span class="pill warn">${open.length} à traiter</span>` : ''}</h3>
           <ul class="plain small">${d.disputes.map((x) => `<li><span><b>${cents(x.amount_cents)}</b> · ${esc(x.reason)} · <span class="pill ${x.status === 'won' ? 'ok' : x.open ? 'warn' : ''}">${esc(x.statusLabel)}</span>${x.due_by && x.open ? ` · <b>réponse avant le ${new Date(x.due_by).toLocaleDateString(LOC())}</b>` : ''}<br>
             <span class="muted">${x.client ? esc(x.client) + ' · ' : ''}${x.bookings.length ? `réservation n° ${x.bookings.join(', ')}` : 'réservation non retrouvée'}</span></span>

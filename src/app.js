@@ -1115,6 +1115,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     try { tvaWatch(); } catch { /* l'alerte ne doit jamais bloquer une facture */ }
+    try { sapWatch(); } catch { /* idem : simple alerte au responsable */ }
     return db.prepare("SELECT * FROM invoices WHERE kind = 'facture' AND booking_id = ?").get(bookingId);
   }
   /** Avoir pour un remboursement ; refundKey empêche d'en créer deux pour le même remboursement. */
@@ -3485,11 +3486,53 @@ ${docs.map((d) => `<section class="doc">${d}</section>`).join('\n') || '<p>Aucun
       charges: { fraisStripe, independants: Object.values(indep).sort((a, b) => b.montant - a.montant), pourboires: tipsPaid.c, nbPourboires: tipsPaid.n,
         salaries: { heures: Math.round(salHours.h * 100) / 100, nombre: salHours.n } } };
   }
+  // ----- part du chiffre d'affaires hors services à la personne (dispense de la condition d'activité exclusive) -----
+  // Depuis 2025, une entreprise de moins de 11 salariés peut faire du hors SAP (bureaux, Airbnb) à condition que
+  // ce chiffre d'affaires reste au plus à 30 % du total HT de l'année civile, avec une comptabilité séparée.
+  const SAP_LIMIT = 0.30; const SAP_WARN = 0.25;
+  function sapShare(month) {
+    const year = Number(month.slice(0, 4));
+    const ymOf = (iso) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(iso)).slice(0, 7);
+    const rows = db.prepare('SELECT i.kind, i.amount_cents, i.tva_rate, i.issued_at, b.service FROM invoices i JOIN bookings b ON b.id = i.booking_id WHERE i.year = ?').all(year)
+      .filter((r) => ymOf(r.issued_at) <= month);
+    let sap = 0; let hors = 0;
+    const parService = {};
+    for (const r of rows) {
+      const ht = (r.kind === 'avoir' ? -1 : 1) * Math.round(r.amount_cents / (1 + r.tva_rate));
+      if (SAP_SERVICES.includes(r.service)) sap += ht; else hors += ht;
+      parService[r.service] = (parService[r.service] || 0) + ht;
+    }
+    const total = sap + hors;
+    const part = total > 0 ? hors / total : 0;
+    const niveau = total <= 0 ? 'vide' : part > SAP_LIMIT ? 'depasse' : part >= SAP_WARN ? 'attention' : 'ok';
+    // marge encore possible hors SAP avant d'atteindre 30 % : hors ≤ 0,3 × (sap + hors) ⇔ hors ≤ (0,3 / 0,7) × sap
+    const margeHors = Math.max(0, Math.floor((SAP_LIMIT / (1 - SAP_LIMIT)) * sap) - hors);
+    return { year, jusquA: month, sapHT: sap, horsSapHT: hors, totalHT: total, part: Math.round(part * 1000) / 10, limite: SAP_LIMIT * 100, niveau, margeHorsHT: margeHors,
+      parService: Object.entries(parService).map(([k, c]) => ({ service: k, label: SERVICE_NAME[k] || k, sap: SAP_SERVICES.includes(k), ht: c })).sort((a, b) => b.ht - a.ht),
+      declare: sapOn() };
+  }
+  function sapWatch() { // prévient le responsable une fois par an à 25 % puis à 30 %
+    if (!sapOn()) return;
+    const m = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(now())).slice(0, 7);
+    const d = sapShare(m);
+    if (d.totalHT < 300000) return; // pas d'alerte sur les tout premiers milliers d'euros
+    const once = (key, subject, lines) => { if (db.prepare('INSERT OR IGNORE INTO mail_sent (key) VALUES (?)').run(key).changes) for (const to of ownerEmails()) mailer.send(to, subject, 'Services à la personne', lines, { label: 'Voir la synthèse', path: '/#/admin' }); };
+    const pctTxt = `${String(d.part).replace('.', ',')} %`;
+    if (d.niveau === 'depasse') once(`sap-30-${d.year}`, 'Crédit d\'impôt : part hors services à la personne au-dessus de 30 %', [`Depuis le 1er janvier ${d.year}, ${pctTxt} de votre chiffre d'affaires HT vient des bureaux et de l'Airbnb (hors services à la personne).`, 'Au-delà de 30 % sur l\'année civile, vos clients particuliers risquent de perdre le crédit d\'impôt de 50 %.', 'Parlez-en tout de suite à votre expert-comptable.']);
+    else if (d.niveau === 'attention') once(`sap-25-${d.year}`, 'Crédit d\'impôt : part hors services à la personne à 25 %', [`Depuis le 1er janvier ${d.year}, ${pctTxt} de votre chiffre d'affaires HT vient des bureaux et de l'Airbnb.`, 'La limite à ne pas dépasser sur l\'année civile est de 30 %.', `Vous pouvez encore facturer environ ${Math.round(d.margeHorsHT / 100).toLocaleString('fr-FR')} € HT hors services à la personne cette année, si le reste ne bouge pas.`]);
+  }
+  route('GET', '/api/admin/sap-share', ({ user, query }) => {
+    need(user, 'admin');
+    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    const m = query.get('month') || new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(now())).slice(0, 7);
+    if (!monthOk(m)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
+    return sapShare(m);
+  });
   route('GET', '/api/admin/compta', ({ user, query }) => {
     need(user, 'admin');
     if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
     if (!monthOk(query.get('month'))) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
-    return comptaSummary(query.get('month'));
+    return { ...comptaSummary(query.get('month')), sap: sapShare(query.get('month')) };
   });
   route('GET', '/api/admin/compta/print', ({ user, query, res }) => {
     need(user, 'admin');
@@ -3543,6 +3586,8 @@ ${d.creances.map((c) => `<tr><td>${e(c.ref)}</td><td>${e(c.client)}</td><td>${e(
 ${d.charges.independants.length ? `<table><thead><tr><th>Intervenant indépendant</th><th class="n">Versements</th><th class="n">Heures</th><th class="n">Montant</th></tr></thead><tbody>
 ${d.charges.independants.map((x) => `<tr><td>${e(x.name)}</td><td class="n">${x.versements}</td><td class="n">${String(Math.round(x.heures * 100) / 100).replace('.', ',')}</td><td class="n">${eu(x.montant)}</td></tr>`).join('')}</tbody></table>` : ''}
 
+${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services à la personne (année ${S.year}, jusqu'à ${e(label)})</h2>
+<p class="lead">Services à la personne : <b>${eu(S.sapHT)}</b> HT · Hors services à la personne (bureaux, Airbnb) : <b>${eu(S.horsSapHT)}</b> HT · Part hors SAP : <b>${String(S.part).replace('.', ',')} %</b> (limite : 30 % sur l'année civile, avec comptabilité séparée).</p>` : ''; })()}
 <h2>5. Fichiers à joindre</h2>
 <ul>
 <li>Factures et avoirs du mois (tableau) : proprigo-factures-${month}.csv</li>

@@ -310,3 +310,13 @@ Corrigé :
 
 - Cause : deux messages Stripe pour le même paiement arrivaient en même temps et tentaient d'encaisser ensemble ; Stripe répondait au second « encaissement déjà en cours ». Aucun paiement perdu ni débité deux fois, mais une erreur dans les journaux et Stripe renvoyait le message plus tard.
 - Correction : sur le serveur, un même paiement n'est traité qu'une fois à la fois (le second message attend le premier) ; et si Stripe répond « déjà en cours », on attend quelques secondes que l'encaissement se termine au lieu de signaler une erreur. Un vrai refus de carte reste une erreur. Test `stripe-capture-occupee`.
+
+## v1.18.4 — Compteur de la part hors services à la personne (limite 30 %)
+
+- Nouveau calcul `sapShare(mois)` : chiffre d'affaires HT du 1er janvier à la fin du mois choisi, séparé entre services à la personne (ménage, grand nettoyage, jardinage) et hors services à la personne (bureaux, Airbnb). Les avoirs sont déduits.
+- Niveaux : « ok » sous 25 %, « attention » de 25 à 30 %, « dépassé » au-dessus de 30 %. Indique aussi la marge encore possible hors SAP avant 30 %.
+- Admin, onglet Paiements : carte avec le pourcentage, une barre colorée (verte, orange, rouge) et le montant encore possible.
+- Synthèse comptable imprimable : nouveau bloc « Part hors services à la personne ».
+- Alerte e-mail au responsable, une seule fois par an à 25 % puis à 30 % (seulement après la déclaration SAP et au-delà de 3 000 € HT de CA).
+- Route `GET /api/admin/sap-share?month=AAAA-MM` (responsable seulement).
+- Test : `test/part-hors-sap.test.js` (141 tests au total).
