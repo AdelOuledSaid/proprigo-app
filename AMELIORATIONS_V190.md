@@ -330,3 +330,7 @@ Corrigé :
 - **Déplacer** : nouvelle date et heure à venir, même prix, rien à payer en plus. La même intervenante est gardée si elle est libre ; sinon le ménage repart à attribuer. Client et intervenante prévenus par e-mail.
 - Routes : `POST /api/worker/missions/:id/late-done`, `POST /api/admin/bookings/:id/done`, `POST /api/admin/bookings/:id/move`.
 - Test : `test/menage-passe.test.js` (142 tests au total).
+
+## v1.18.6 — Correctif accueil
+
+- Page d'accueil : la carte « Jardinage » affichait « undefined » à la place du prix. Elle affiche maintenant le tarif (42 € / h en Île-de-France).
