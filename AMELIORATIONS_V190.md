@@ -334,3 +334,12 @@ Corrigé :
 ## v1.18.6 — Correctif accueil
 
 - Page d'accueil : la carte « Jardinage » affichait « undefined » à la place du prix. Elle affiche maintenant le tarif (42 € / h en Île-de-France).
+
+## v1.19.0 — Compte comptable et pack comptable du mois
+
+- **Compte « comptable »** : dans Admin › Comptes de l'équipe, le responsable choisit « Comptable » comme type de compte. Ce compte voit une seule page, « Comptabilité PROPRIGO » : chiffres du mois, synthèse, factures, paiements, versements aux intervenantes et paie, en lecture seule. Toute autre page ou action de l'admin lui est refusée (planning, clients, remboursements, réglages…). Il ne reçoit pas les alertes du responsable.
+- **Pack comptable du mois (.zip)** : un seul fichier avec LISEZ-MOI, la synthèse, les factures en CSV, toutes les factures imprimables (un fichier par pièce et un fichier groupé), les paiements, les versements aux intervenantes et la paie des salariées. Bouton « Tout le mois pour le comptable (.zip) » dans Admin › Paiements, et sur la page du comptable.
+- **Nouvel export** : versements aux intervenantes indépendantes du mois (CSV).
+- Le « responsable » est désormais défini par un compte admin sans niveau particulier (les comptes planning et comptable sont exclus des alertes et des réglages).
+- Routes : `GET /api/admin/compta/pack.zip`, `GET /api/admin/payouts.csv` ; `POST /api/admin/staff` accepte `level: "comptable"`.
+- Test : `test/compte-comptable.test.js` (143 tests au total).

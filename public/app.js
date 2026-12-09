@@ -1840,8 +1840,40 @@
   };
   const eventType = (t) => (Object.entries(EVENT_TYPES).find(([, [, re]]) => re.test(t)) || ['autre'])[0];
 
+  // compte comptable : une seule page, la comptabilité du mois en lecture seule
+  async function accountantView() {
+    const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' }).slice(0, 7); };
+    const paint = async (month) => {
+      const cents = (c) => eur(Math.round(c) / 100);
+      let d = null; let sap = null;
+      try { d = await api('GET', `/api/admin/compta?month=${encodeURIComponent(month)}`); sap = d.sap; } catch (e) { toast(e.message); }
+      const q = `month=${encodeURIComponent(month)}`;
+      $app.innerHTML = `<section class="card"><h1>Comptabilité PROPRIGO</h1>
+        <p class="muted">Accès comptable en lecture seule. Choisissez un mois, puis téléchargez le pack complet ou les fichiers un par un.</p>
+        <div class="row" style="justify-content:flex-start;align-items:end;gap:10px;flex-wrap:wrap;margin:12px 0">
+          <label>Mois<input type="month" id="accMonth" value="${esc(month)}"></label>
+          <a class="btn blue" href="/api/admin/compta/pack.zip?${q}" download>Tout le mois (.zip)</a></div>
+        ${d ? `<div class="kpis">
+          <div class="kpi"><span>Ventes TTC (factures − avoirs)</span><b>${cents(d.totalVentes.ttc)}</b></div>
+          <div class="kpi"><span>Ventes HT</span><b>${cents(d.totalVentes.ht)}</b></div>
+          <div class="kpi"><span>Pièces</span><b>${d.nbFactures} facture(s) · ${d.nbAvoirs} avoir(s)</b></div>
+          ${sap && sap.totalHT ? `<div class="kpi"><span>Part hors services à la personne (${sap.year})</span><b>${String(sap.part).replace('.', ',')} %</b></div>` : ''}</div>
+          <p class="small muted">${d.franchiseTVA ? 'Franchise en base de TVA (art. 293 B du CGI).' : 'TVA facturée selon les taux indiqués sur chaque pièce.'}</p>` : ''}
+        <h2>Fichiers du mois</h2>
+        <ul class="plain">
+          <li><span><b>Synthèse</b><br><span class="small muted">Ventes, encaissements, créances, charges, part hors services à la personne.</span></span><a class="btn ghost" href="/api/admin/compta/print?${q}" target="_blank" rel="noopener">Ouvrir (PDF)</a></li>
+          <li><span><b>Factures et avoirs</b><br><span class="small muted">Liste et pièces imprimables.</span></span><span class="row" style="gap:6px;flex-wrap:wrap"><a class="btn ghost" href="/api/admin/invoices.csv?${q}" download>CSV</a><a class="btn ghost" href="/api/admin/invoices/print?${q}" target="_blank" rel="noopener">Toutes (PDF)</a></span></li>
+          <li><span><b>Paiements</b><br><span class="small muted">Encaissements et remboursements.</span></span><a class="btn ghost" href="/api/admin/payments.csv?${q}" download>CSV</a></li>
+          <li><span><b>Versements aux intervenantes</b><br><span class="small muted">Virements aux indépendantes, à rapprocher de leurs factures.</span></span><a class="btn ghost" href="/api/admin/payouts.csv?${q}" download>CSV</a></li>
+          <li><span><b>Paie des salariées</b><br><span class="small muted">Heures et éléments variables.</span></span><a class="btn ghost" href="/api/admin/payroll.csv?${q}" download>CSV</a></li>
+        </ul></section>`;
+      document.getElementById('accMonth').onchange = (e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) paint(e.target.value); };
+    };
+    await paint(lastMonth());
+  }
   views['admin'] = async (params) => {
     if (!me || me.role !== 'admin') return go('#/connexion');
+    if (me.staff_level === 'comptable') return accountantView();
     const r = await api('GET', '/api/admin/overview');
     const owner = r.staff !== 'planning';
     const m = r.metrics;
@@ -1940,13 +1972,14 @@
         </div>
         <details class="card" style="margin:12px 0;padding:16px" id="docsCfg"><summary>Pièces demandées aux intervenantes</summary><div id="docsCfgBody" class="stack"><p class="muted small">Chargement…</p></div></details>
         <details class="card" style="margin:12px 0;padding:16px" id="staffBox"><summary>Comptes de l'équipe</summary>
-          <p class="small muted">Un compte « planning » voit le planning, les réservations, l'équipe et les messages. Il ne voit ni les chiffres, ni les coordonnées complètes, et ne peut pas rembourser.</p>
+          <p class="small muted">Un compte « planning » voit le planning, les réservations, l'équipe et les messages. Il ne voit ni les chiffres, ni les coordonnées complètes, et ne peut pas rembourser. Un compte « comptable » voit seulement la comptabilité (synthèse, factures, exports) et ne peut rien modifier.</p>
           <ul class="plain small" id="staffList"><li class="muted">Chargement…</li></ul>
           <form id="staffForm" class="grid2" style="gap:10px;margin-top:10px">
             <label>Nom<input name="name" required maxlength="80"></label>
             <label>E-mail<input name="email" type="email" required maxlength="120"></label>
             <label>Mot de passe provisoire (12 caractères min.)<input name="password" type="password" minlength="12" required autocomplete="new-password"></label>
-            <button class="btn blue" style="align-self:end">Créer un compte planning</button>
+            <label>Type de compte<select name="level"><option value="planning">Planning (organisation des ménages)</option><option value="comptable">Comptable (lecture de la comptabilité)</option></select></label>
+            <button class="btn blue" style="align-self:end">Créer le compte</button>
           </form>
         </details>` : ''}
         <div class="grid2" style="gap:12px">${r.workers.map((w) => `
@@ -2213,7 +2246,7 @@
       staffBox.addEventListener('toggle', async () => {
         if (!staffBox.open) return;
         const list = await api('GET', '/api/admin/staff').catch(() => []);
-        document.getElementById('staffList').innerHTML = list.map((u) => `<li><span>${esc(u.name)}<br><span class="muted">${esc(u.email)}</span></span><span class="pill">${u.level === 'planning' ? 'Planning' : 'Responsable'}</span></li>`).join('');
+        document.getElementById('staffList').innerHTML = list.map((u) => `<li><span>${esc(u.name)}<br><span class="muted">${esc(u.email)}</span></span><span class="pill">${u.level === 'planning' ? 'Planning' : u.level === 'comptable' ? 'Comptable' : 'Responsable'}</span></li>`).join('');
       });
       document.getElementById('staffForm').onsubmit = async (e) => {
         e.preventDefault();
@@ -2319,7 +2352,9 @@
           <a class="btn ghost" href="/api/admin/invoices.csv?month=${esc(d.month)}" download>Factures et avoirs (CSV)</a>
           <a class="btn ghost" href="/api/admin/invoices/print?month=${esc(d.month)}" target="_blank" rel="noopener">Toutes les factures du mois (PDF)</a>
           <a class="btn ghost" href="/api/admin/payroll.csv?month=${esc(d.month)}" download>Paie des salariées (CSV)</a>
-          <a class="btn blue" href="/api/admin/compta/print?month=${esc(d.month)}" target="_blank" rel="noopener">Synthèse pour le comptable (PDF)</a></div>
+          <a class="btn ghost" href="/api/admin/payouts.csv?month=${esc(d.month)}" download>Versements aux intervenantes (CSV)</a>
+          <a class="btn blue" href="/api/admin/compta/print?month=${esc(d.month)}" target="_blank" rel="noopener">Synthèse pour le comptable (PDF)</a>
+          <a class="btn blue" href="/api/admin/compta/pack.zip?month=${esc(d.month)}" download>Tout le mois pour le comptable (.zip)</a></div>
         <p class="small muted" style="margin:6px 0 0">Pour le comptable : le tableau des factures et avoirs, toutes les pièces du mois sur une page à enregistrer en un seul PDF, et le tableau de paie des salariées (heures, dimanches et fériés, prime Platine, pourboires, absences, congés).</p>
         <div class="kpis"><div class="kpi"><span>Encaissé par carte</span><b>${cents(d.totals.encaisse)}</b></div><div class="kpi"><span>Crédit Proprigo utilisé</span><b>${cents(d.totals.credit)}</b></div>
           <div class="kpi"><span>Remboursé</span><b>${cents(d.totals.rembourse)}</b></div><div class="kpi"><span>Net encaissé</span><b>${cents(d.totals.net)}</b></div><div class="kpi"><span>Dont TVA (factures − avoirs)</span><b>${cents(d.totals.tva)}</b></div></div>

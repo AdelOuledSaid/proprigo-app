@@ -18,6 +18,7 @@ const nativePush = require('./native-push');
 const VERSION = require('../package.json').version;
 const os = require('node:os');
 const stripePay = require('./stripe-pay');
+const { makeZip } = require('./zip');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
 const SESSION_DAYS = 14;
@@ -61,7 +62,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     if (!taken && placeholder) {
       db.prepare("UPDATE users SET email = ?, email_verified_at = COALESCE(email_verified_at, datetime('now')) WHERE id = ?").run(target, placeholder.id);
       db_.log(db, `Compte responsable : adresse admin@proprigo.test remplacée par ${target}.`);
-    } else if (!taken && !db.prepare("SELECT 1 FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").get()) {
+    } else if (!taken && !db.prepare("SELECT 1 FROM users WHERE role = 'admin' AND staff_level IS NULL").get()) {
       const id = db_.createUser(db, { role: 'admin', email: target, password: adminPassword, name: 'Équipe Proprigo' });
       db.prepare("UPDATE users SET email_verified_at = datetime('now') WHERE id = ?").run(id);
       db_.log(db, `Compte responsable créé : ${target}.`);
@@ -117,7 +118,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       db.prepare("DELETE FROM server_errors WHERE at < datetime('now', '-30 days')").run();
       const hour = new Date().toISOString().slice(0, 13);
       const n = db.prepare("SELECT COUNT(*) AS n FROM server_errors WHERE at >= datetime('now', '-1 hour')").get().n;
-      for (const to of db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all().map((a) => a.email)) {
+      for (const to of db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all().map((a) => a.email)) {
         mailer.send(to, `Alerte Proprigo : erreur sur le site (${place})`, 'Une erreur est survenue sur le site', [
           `${place} : ${message}`, `${n} erreur(s) dans la dernière heure. Détails : Admin › Suivi › Journal, et les journaux de Render.`,
           'Vous recevez au plus une alerte par heure.',
@@ -191,7 +192,13 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   };
   // routes ouvertes au compte « planning » comme au responsable
   const needStaff = (user) => { need(user); if (user.role !== 'admin') throw new HttpError(403, 'Accès réservé.'); };
-  const isOwner = (user) => user && user.role === 'admin' && user.staff_level !== 'planning';
+  const isOwner = (user) => Boolean(user && user.role === 'admin' && !user.staff_level);
+  // compte « comptable » : lecture seule de la comptabilité (synthèse, factures, exports), rien d'autre
+  const isAccountant = (user) => Boolean(user && user.role === 'admin' && user.staff_level === 'comptable');
+  const canCompta = (user) => isOwner(user) || isAccountant(user);
+  const ACCOUNTANT_GET = new Set(['/api/me', '/api/admin/compta', '/api/admin/compta/print', '/api/admin/compta/pack.zip', '/api/admin/sap-share',
+    '/api/admin/invoices.csv', '/api/admin/invoices/print', '/api/admin/payments.csv', '/api/admin/payroll.csv', '/api/admin/payouts.csv']);
+  const ACCOUNTANT_POST = new Set(['/api/logout', '/api/account/password']);
   const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const login = (res, userId) => {
     const token = crypto.randomBytes(32).toString('hex');
@@ -547,7 +554,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
     devisAsks.set(ip, [...recent, Date.now()]);
     const id = Number(db.prepare('INSERT INTO quote_requests (company, name, email, phone, cp, kind, surface, frequency, message) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(company, name, email, phone || null, cp, kind, surface, frequency || null, message || null).lastInsertRowid);
     db_.log(db, `Demande de devis n° ${id} : ${company} (${QUOTE_KINDS[kind]}, ${cp}).`);
-    for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all()) mailer.send(a.email, `Demande de devis : ${company}`, 'Nouvelle demande de devis', [`${company} · ${QUOTE_KINDS[kind]} · ${cp}${surface ? ` · ${surface} m²` : ''}${frequency ? ` · ${frequency}` : ''}`, `${name} · ${email}${phone ? ` · ${phone}` : ''}`, ...(message ? [message] : [])], { label: 'Voir les demandes', path: '/#/admin' });
+    for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all()) mailer.send(a.email, `Demande de devis : ${company}`, 'Nouvelle demande de devis', [`${company} · ${QUOTE_KINDS[kind]} · ${cp}${surface ? ` · ${surface} m²` : ''}${frequency ? ` · ${frequency}` : ''}`, `${name} · ${email}${phone ? ` · ${phone}` : ''}`, ...(message ? [message] : [])], { label: 'Voir les demandes', path: '/#/admin' });
     mailer.send(email, 'Votre demande de devis Proprigo', 'Demande bien reçue', [`Bonjour ${name.split(' ')[0]},`, 'Nous avons bien reçu votre demande. Nous vous recontactons sous 24 h ouvrées avec une proposition.'], null);
     return { ok: true, message: 'Demande envoyée. Nous vous recontactons sous 24 h ouvrées.' };
   });
@@ -884,7 +891,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
       let plan;
       try { plan = planQuote({ ...q, status: 'accepte' }, { ...body, billing: body.pay === 'prelevement' ? 'prelevement' : 'carte' }, { fromClient: true, password: body.password || '' }); }
       catch (e) { db.prepare("UPDATE quote_requests SET status = 'envoye', answered_at = NULL, answer_name = NULL, answer_message = NULL WHERE id = ?").run(q.id); throw e; }
-      for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all()) {
+      for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all()) {
         mailer.send(a.email, `Devis ${q.offer_number} accepté : ${q.company}`, 'Devis accepté 🎉', [`${q.company} (${q.name}, ${q.email}${q.phone ? `, ${q.phone}` : ''})`, `Bon pour accord signé en ligne par ${name}.`,
           `${plan.ids.length} passage(s) créé(s) à partir du ${plan.dates[0]}, ${plan.needsMandate || plan.transfer ? 'prélèvement SEPA en fin de mois (mandat signé sur Stripe)' : 'paiement par carte'}.`, ...(message ? [`Message : ${message}`] : [])], { label: 'Voir les réservations', path: '/#/admin' });
       }
@@ -905,7 +912,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
         headers: { 'Set-Cookie': login(null, plan.clientId) } };
     }
     db_.log(db, `Devis ${q.offer_number} ${accept ? `accepté par ${name}` : 'refusé'} (${q.company}).`);
-    for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all()) {
+    for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all()) {
       mailer.send(a.email, `Devis ${q.offer_number} ${accept ? 'accepté' : 'refusé'} : ${q.company}`, accept ? 'Devis accepté 🎉' : 'Devis refusé',
         [`${q.company} (${q.name}, ${q.email}${q.phone ? `, ${q.phone}` : ''})`, accept ? `Bon pour accord signé en ligne par ${name}.` : 'Le client a refusé le devis.', ...(message ? [`Message : ${message}`] : []), accept ? 'Prochaine étape : appelez le client pour fixer les dates, puis créez les ménages.' : 'Vous pouvez lui envoyer une nouvelle proposition depuis « Demandes de devis ».'], null);
     }
@@ -1140,7 +1147,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   for (const r of db.prepare("SELECT b.id FROM bookings b WHERE b.paid = 1 AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.kind = 'facture' AND i.booking_id = b.id) ORDER BY b.id").all()) issueInvoice(r.id);
 
   // ---- après un paiement confirmé : facture, e-mail au client, e-mail à l'équipe (une seule fois chacun)
-  const ownerEmails = () => db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all().map((a) => a.email);
+  const ownerEmails = () => db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all().map((a) => a.email);
   const SERVICE_NAME = { menage: 'Ménage', grand: 'Grand nettoyage', airbnb: 'Ménage Airbnb', bureau: 'Nettoyage de bureaux', jardin: 'Jardinage' };
   function notifyTeamNewBooking(ids, { paidBy }) {
     const first = db.prepare('SELECT * FROM bookings WHERE id = ?').get(ids[0]);
@@ -2258,10 +2265,12 @@ ${rows.map((b) => `<tr><td>${e(b.date.split('-').reverse().join('/'))}</td><td>$
     if (!name || !EMAIL_RE.test(email)) throw new HttpError(400, 'Nom et e-mail valides requis.');
     if (password.length < 12) throw new HttpError(400, 'Mot de passe provisoire : 12 caractères minimum.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'Un compte existe déjà avec cet e-mail.');
+    const level = body.level === 'comptable' ? 'comptable' : 'planning';
+    if (level === 'comptable' && !isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
     const id = db_.createUser(db, { role: 'admin', email, password, name, phone: '' });
-    db.prepare("UPDATE users SET staff_level = 'planning' WHERE id = ?").run(id);
-    db_.log(db, `Compte « planning » créé pour ${name}.`);
-    return { status: 201, data: { ok: true, message: `Compte planning créé pour ${name}. Demandez-lui de changer son mot de passe dans « Mon compte ».` } };
+    db.prepare('UPDATE users SET staff_level = ? WHERE id = ?').run(level, id);
+    db_.log(db, `Compte « ${level} » créé pour ${name} par ${user.name}.`);
+    return { status: 201, data: { ok: true, message: `Compte ${level} créé pour ${name}. Demandez-lui de changer son mot de passe dans « Mon compte ».` } };
   });
   for (const step of ['onway', 'arrived']) route('POST', `/api/worker/missions/:id/${step}`, ({ user, id, body }) => {
     need(user, 'intervenante');
@@ -3359,7 +3368,7 @@ ${body}</body></html>`);
   // export de paie des salariées : heures, prime Platine, pourboires, absences, pour le comptable
   route('GET', '/api/admin/payroll.csv', ({ user, query, res }) => {
     need(user, 'admin');
-    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable.');
     const month = query.get('month');
     if (!monthOk(month)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
     const cell = (v) => { const t = String(v ?? ''); if (/^-?\d+(,\d+)?$/.test(t)) return t; return /[;"\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
@@ -3525,20 +3534,87 @@ ${docs.map((d) => `<section class="doc">${d}</section>`).join('\n') || '<p>Aucun
   }
   route('GET', '/api/admin/sap-share', ({ user, query }) => {
     need(user, 'admin');
-    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable.');
     const m = query.get('month') || new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(now())).slice(0, 7);
     if (!monthOk(m)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
     return sapShare(m);
   });
+  // versements faits aux intervenantes indépendantes pendant le mois (à rapprocher de leurs factures)
+  function payoutsCsv(month) {
+    const cell = (v) => { const t = String(v ?? ''); if (/^-?\d+(,\d+)?$/.test(t)) return t; return /[;"\n]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""')}"` : t; };
+    const n2 = (x) => (Math.round(Number(x || 0) * 100) / 100).toFixed(2).replace('.', ',');
+    const iso = (t) => (t && !String(t).includes('T') ? String(t).replace(' ', 'T') + 'Z' : t);
+    const ym = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit' }).format(new Date(iso(t))).slice(0, 7);
+    const rows = db.prepare('SELECT p.*, u.name FROM payouts p JOIN users u ON u.id = p.worker_id ORDER BY p.id').all().filter((p) => ym(p.paid_at) === month);
+    const lines = [['Date du versement', 'Intervenante', 'Semaine du', 'Heures', 'Taux horaire', 'Bonus horaire', 'Montant', 'Référence'].join(';')];
+    let total = 0;
+    for (const p of rows) {
+      total += Number(p.amount || 0);
+      lines.push([new Date(iso(p.paid_at)).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }), p.name, fr(p.week_start), n2(p.hours), n2(p.rate), n2(p.bonus_rate), n2(p.amount), p.reference || ''].map(cell).join(';'));
+    }
+    lines.push(['TOTAL', '', '', '', '', '', n2(total), ''].join(';'));
+    return { csv: '\ufeff' + lines.join('\r\n'), count: rows.length };
+  }
+  route('GET', '/api/admin/payouts.csv', ({ user, query, res }) => {
+    need(user, 'admin');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable.');
+    const month = query.get('month');
+    if (!monthOk(month)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="proprigo-versements-intervenantes-${month}.csv"`, 'Cache-Control': 'no-store' });
+    res.end(payoutsCsv(month).csv);
+    return { streamed: true };
+  });
+  // pack du mois pour le comptable : un seul .zip avec la synthèse, toutes les factures et les tableaux
+  route('GET', '/api/admin/compta/pack.zip', async ({ user, query, res }) => {
+    need(user, 'admin');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable ou au comptable.');
+    const month = query.get('month');
+    if (!monthOk(month)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
+    const grab = async (p) => { // rejoue un export existant et récupère son contenu
+      const r = routes.find((x) => x.method === 'GET' && x.re.test(p));
+      let out = '';
+      const fake = { writeHead() {}, setHeader() {}, end(b) { out = b; } };
+      await r.handler({ user, res: fake, query: new URLSearchParams({ month }), body: {}, req: {} });
+      return out;
+    };
+    const files = []; const missing = [];
+    const add = async (name, p) => { try { files.push({ name, data: await grab(p) }); } catch (e) { missing.push(`${name} : ${e.message}`); } };
+    await add(`1-synthese-${month}.html`, '/api/admin/compta/print');
+    await add(`2-factures-${month}.csv`, '/api/admin/invoices.csv');
+    await add(`2-factures-${month}-toutes.html`, '/api/admin/invoices/print');
+    const list = invoicesOfMonth(month);
+    for (const i of list) {
+      const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(i.booking_id);
+      if (!b) continue;
+      const safe = String(i.number).replace(/[^\w.-]+/g, '_');
+      files.push({ name: `factures/${safe}.html`, data: `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${safe}</title><style>${INVOICE_CSS}</style></head><body>${invoiceBody(i, b, { forPrint: true }).body}</body></html>` });
+    }
+    await add(`3-paiements-${month}.csv`, '/api/admin/payments.csv');
+    files.push({ name: `4-versements-intervenantes-${month}.csv`, data: payoutsCsv(month).csv });
+    await add(`5-paie-salariees-${month}.csv`, '/api/admin/payroll.csv');
+    files.unshift({ name: 'LISEZ-MOI.txt', data: [`Pack comptable PROPRIGO – ${month}`, '',
+      '1-synthese : ventes, encaissements, créances, charges et part hors services à la personne (à ouvrir dans un navigateur, Ctrl + P pour un PDF).',
+      `2-factures : liste CSV et ${list.length} facture(s) ou avoir(s), en un seul fichier imprimable et un fichier par pièce dans le dossier « factures ».`,
+      '3-paiements : encaissements et remboursements par carte (Stripe) et autres moyens.',
+      '4-versements-intervenantes : virements faits aux intervenantes indépendantes ce mois-ci (à rapprocher de leurs factures).',
+      '5-paie-salariees : heures et éléments de paie des salariées.', '',
+      'Les fichiers CSV utilisent le point-virgule et s\'ouvrent dans Excel.',
+      ...(missing.length ? ['', 'Non inclus :', ...missing] : [])].join('\r\n') });
+    db_.log(db, `Pack comptable de ${month} téléchargé par ${user.name} (${files.length} fichiers).`);
+    const zipBuf = makeZip(files, now());
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="proprigo-compta-${month}.zip"`, 'Content-Length': zipBuf.length, 'Cache-Control': 'no-store' });
+    res.end(zipBuf);
+    return { streamed: true };
+  });
   route('GET', '/api/admin/compta', ({ user, query }) => {
     need(user, 'admin');
-    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable.');
     if (!monthOk(query.get('month'))) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
     return { ...comptaSummary(query.get('month')), sap: sapShare(query.get('month')) };
   });
   route('GET', '/api/admin/compta/print', ({ user, query, res }) => {
     need(user, 'admin');
-    if (!isOwner(user)) throw new HttpError(403, 'Réservé au responsable.');
+    if (!canCompta(user)) throw new HttpError(403, 'Réservé au responsable.');
     const month = query.get('month');
     if (!monthOk(month)) throw new HttpError(400, 'Mois invalide (AAAA-MM).');
     const d = comptaSummary(month);
@@ -3676,7 +3752,7 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
       bookings, icalFlagged, workers, waitlist: wl, events, incidents,
       metrics: metrics(),
       quoteRequests: db.prepare("SELECT COUNT(*) AS n FROM quote_requests WHERE status IN ('nouveau', 'accepte', 'refuse')").get().n,
-      staff: isOwner(user) ? 'owner' : 'planning',
+      staff: isOwner(user) ? 'owner' : user.staff_level || 'planning',
     };
   });
 
@@ -4059,7 +4135,7 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
             db.prepare("UPDATE transfer_bills SET debit_status = 'echoue' WHERE id = ?").run(bill.id);
             const c = db.prepare('SELECT email, name FROM users WHERE id = ?').get(bill.client_id);
             db_.log(db, `PRÉLÈVEMENT REJETÉ pour le relevé ${bill.ref} (${c ? c.name : '?'}) : ${String(pi.last_payment_error?.message || '').slice(0, 200)}`);
-            for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all()) {
+            for (const a of db.prepare("SELECT email FROM users WHERE role = 'admin' AND staff_level IS NULL").all()) {
               mailer.send(a.email, `Prélèvement rejeté : ${bill.ref}`, 'Prélèvement rejeté', [`${c ? c.name : 'Le client'} : le prélèvement de ${(bill.total_cents / 100).toFixed(2).replace('.', ',')} € a été rejeté par sa banque.`, 'Appelez le client, puis relancez le prélèvement ou demandez un virement depuis Admin → Paiements.'], null);
             }
             if (c) mailer.send(c.email, `Prélèvement rejeté : ${bill.ref}`, 'Votre prélèvement a été rejeté', [`Bonjour ${c.name.split(' ')[0]},`, `Le prélèvement du relevé ${bill.ref} (${(bill.total_cents / 100).toFixed(2).replace('.', ',')} €) a été rejeté par votre banque.`, 'Vérifiez votre compte ou mettez à jour votre IBAN, puis nous relancerons le prélèvement.'], { label: 'Mettre à jour mon IBAN', path: '/#/prelevement' });
@@ -4133,8 +4209,13 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
         const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
         if (!r) throw new HttpError(404, 'Introuvable.');
         const id = Number((url.pathname.match(r.re) || [])[1]);
+        const who = currentUser(req);
+        if (isAccountant(who)) { // le comptable ne lit que la comptabilité et ne modifie rien
+          const okGet = (req.method === 'GET' || req.method === 'HEAD') && (ACCOUNTANT_GET.has(url.pathname) || !url.pathname.startsWith('/api/admin/'));
+          if (!okGet && !(req.method === 'POST' && ACCOUNTANT_POST.has(url.pathname))) throw new HttpError(403, 'Compte comptable : lecture de la comptabilité seulement.');
+        }
         const body = req.method === 'POST' ? await readBody(req, /\/photos$/.test(url.pathname) ? 4_000_000 : url.pathname === '/api/worker/documents' ? 7_000_000 : 100_000) : {};
-        const out = await r.handler({ req, res, body, id, query: url.searchParams, user: currentUser(req), ip: clientIp(req) });
+        const out = await r.handler({ req, res, body, id, query: url.searchParams, user: who, ip: clientIp(req) });
         if (out && out.streamed) return;
         if (out && out.data !== undefined && (out.status || out.headers)) return send(res, out.status || 200, out.data, out.headers);
         return send(res, 200, out);
@@ -4273,7 +4354,7 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
       FROM bookings b WHERE b.status IN ('en_attente','proposee') AND b.payment_status NOT IN ('en_attente_paiement','paiement_echoue')
       AND b.date >= ? AND b.date <= ?`).all(pricing.todayParis(now()), until);
     const sent = [];
-    const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND (staff_level IS NULL OR staff_level <> 'planning')").all();
+    const admins = db.prepare("SELECT id, email FROM users WHERE role = 'admin' AND staff_level IS NULL").all();
     for (let b of rows) {
       const hoursAhead = (Date.parse(`${b.date}T${b.time}:00Z`) - nowMs) / 3600e3;
       if (!Number.isFinite(hoursAhead) || hoursAhead < 0) continue;
