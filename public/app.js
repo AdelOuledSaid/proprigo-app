@@ -1885,7 +1885,7 @@
     const overdue = r.bookings.filter((b) => ['en_attente', 'proposee', 'attribuee', 'en_cours'].includes(b.status) && b.date < today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const todo = [
       ...overdue.map((b) => `<li class="urgent"><span><b>${b.late_claim_at ? `${esc(b.worker_name || 'L\'intervenante')} dit l'avoir fait` : b.worker_id ? 'Ménage passé, pas terminé dans l\'appli' : 'Ménage passé sans intervenante'}</b> · n° ${b.id}, ${dateFr(b.date)} ${esc(b.time)}, ${esc(b.cp)}${b.worker_name && !b.late_claim_at ? ` · ${esc(b.worker_name)}` : ''}</span>
-        <span class="row" style="gap:6px;flex-wrap:wrap">${b.worker_id ? `<button class="btn ${b.late_claim_at ? 'blue' : 'ghost'}" data-done="${b.id}">✓ Confirmer : fait</button>` : ''}<button class="btn ghost" data-move="${b.id}" data-date="${b.date}" data-time="${esc(b.time)}">📅 Déplacer</button>${b.worker_id ? `<button class="btn ghost warn-ghost" data-noshow="${b.id}">Absence non prévenue</button>` : ''}</span><div class="move-box" id="mv-${b.id}"></div></li>`),
+        <span class="row" style="gap:6px;flex-wrap:wrap">${b.worker_id ? `<button class="btn ${b.late_claim_at ? 'blue' : 'ghost'}" data-done="${b.id}">✓ Confirmer : fait</button>` : ''}<button class="btn ghost" data-move="${b.id}" data-date="${b.date}" data-time="${esc(b.time)}">📅 Déplacer</button>${b.worker_id ? `<button class="btn ghost warn-ghost" data-noshow="${b.id}">Absence non prévenue</button>` : ''}</span><div class="move-box"></div></li>`),
       ...r.bookings.filter((b) => ['en_attente', 'proposee'].includes(b.status) && b.paid && b.date >= today && (b.date <= in3 || (r.manualAssign && b.status === 'en_attente'))).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
         .map((b) => `<li class="${b.status === 'en_attente' ? 'urgent' : ''}"><span><b>${b.status === 'en_attente' ? (b.paid ? 'Payée — intervenante à attribuer' : 'Paiement en attente') : 'En attente d\'acceptation'}</b> · réservation n° ${b.id}, ${dateFr(b.date)} ${esc(b.time)}, ${esc(b.cp)}</span><button class="btn ghost" data-goto-bk="${b.id}">Choisir l'intervenante</button><div id="todo-pick-${b.id}" style="flex-basis:100%"></div></li>`),
       ...(r.icalFlagged || []).map((x) => `<li class="urgent"><span><b>Séjour disparu du calendrier</b> · ménage n° ${x.id}${x.home_name ? ` (${esc(x.home_name)})` : ''}, ${dateFr(x.date)} ${esc(x.time)}. Vérifiez avec le client.</span><span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost" data-ikeep="${x.id}">Garder</button><button class="btn ghost" data-icancel="${x.id}">Annuler et rembourser</button></span></li>`),
@@ -2624,9 +2624,21 @@
     });
     $app.querySelectorAll('[data-move]').forEach((b) => b.onclick = () => {
       const id = b.dataset.move;
-      const host = document.getElementById(`mv-${id}`) || document.getElementById(`thread-${id}`);
-      if (!host) return;
-      if (host.querySelector('.move-form')) { host.innerHTML = ''; return; }
+      // le formulaire s'ouvre juste sous le bouton cliqué : dans « À traiter » ou dans une ligne du tableau
+      const li = b.closest('li');
+      let host = li ? li.querySelector('.move-box') : null;
+      if (!host) {
+        const tr = b.closest('tr');
+        if (!tr) return;
+        const open = tr.nextElementSibling;
+        if (open && open.classList.contains('move-row')) { open.remove(); return; }
+        const row = document.createElement('tr');
+        row.className = 'move-row';
+        row.innerHTML = `<td colspan="${tr.children.length}"><div class="move-box"></div></td>`;
+        tr.after(row);
+        host = row.querySelector('div');
+      }
+      if (host.querySelector('.move-form')) { const r0 = host.closest('tr.move-row'); if (r0) r0.remove(); else host.innerHTML = ''; return; }
       const tomorrow = new Date(Date.now() + 864e5).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
       host.innerHTML = `<form class="box row move-form" style="flex-wrap:wrap;gap:10px;align-items:end;margin-top:8px">
         <label>Nouvelle date<input type="date" name="date" min="${todayParis()}" value="${b.dataset.date >= todayParis() ? b.dataset.date : tomorrow}" required></label>

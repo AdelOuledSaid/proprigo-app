@@ -343,3 +343,7 @@ Corrigé :
 - Le « responsable » est désormais défini par un compte admin sans niveau particulier (les comptes planning et comptable sont exclus des alertes et des réglages).
 - Routes : `GET /api/admin/compta/pack.zip`, `GET /api/admin/payouts.csv` ; `POST /api/admin/staff` accepte `level: "comptable"`.
 - Test : `test/compte-comptable.test.js` (143 tests au total).
+
+## v1.19.1 — Correctif « Déplacer »
+
+- Admin › Réservations : le bouton « 📅 Déplacer » n'ouvrait rien quand le ménage apparaissait aussi dans « À traiter » (le formulaire s'ouvrait dans l'onglet caché). Le formulaire s'ouvre maintenant juste sous la ligne de la réservation cliquée ; un second clic le referme.
