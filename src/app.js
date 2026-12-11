@@ -1876,7 +1876,7 @@ function createApp({ dbFile = ':memory:', adminPassword = 'proprigo-admin', seed
   // ----- réglages publics : lien d'avis Google -----
   const reviewUrl = /^https:\/\/[^\s"<>]+$/.test(googleReviewUrl || '') ? googleReviewUrl : '';
   // identité publique de l'entreprise, pour les mentions légales (jamais l'IBAN ni le BIC)
-  const LEGAL_KEYS = ['nomCommercial', 'raisonSociale', 'formeJuridique', 'capital', 'adresse', 'siret', 'rcs', 'tvaIntracom', 'president', 'emailContact', 'telephone', 'hebergeur'];
+  const LEGAL_KEYS = ['nomCommercial', 'raisonSociale', 'formeJuridique', 'capital', 'adresse', 'siret', 'rcs', 'tvaIntracom', 'president', 'emailContact', 'telephone', 'hebergeur', 'mediateur', 'assurance'];
   const legalInfo = () => Object.fromEntries(LEGAL_KEYS.map((k) => [k, String(company[k] || '').trim()]).filter(([, v]) => v));
   route('GET', '/api/config', () => ({ version: VERSION, franchiseTVA, legal: legalInfo(), sap: sapOn() ? { declared: true, numero: sapSettings().numero, services: SAP_SERVICES } : { declared: false }, googleReviewUrl: reviewUrl, prices: pricing.publicPrices(), openDepts: [...pricing.OPEN_DEPTS] }));
 

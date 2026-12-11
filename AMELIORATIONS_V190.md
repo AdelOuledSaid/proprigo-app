@@ -347,3 +347,11 @@ Corrigé :
 ## v1.19.1 — Correctif « Déplacer »
 
 - Admin › Réservations : le bouton « 📅 Déplacer » n'ouvrait rien quand le ménage apparaissait aussi dans « À traiter » (le formulaire s'ouvrait dans l'onglet caché). Le formulaire s'ouvre maintenant juste sous la ligne de la réservation cliquée ; un second clic le referme.
+
+
+## v1.19.2 : pages légales prêtes pour les stores
+
+- **Politique de confidentialité** : remplie avec les informations de `config/entreprise.json` (PROPRIGO SASU, siège, RCS, e-mail). Elle cite les sous-traitants réels (Render, Resend, Stripe, Firebase et Apple pour les notifications), les transferts hors UE et les durées de conservation. Elle n'affiche plus « projet de texte ». C'est la page que Google et Apple vérifient.
+- **CGV** : raison sociale, capital, RCS et siège sont remplis automatiquement. La mention du crédit d'impôt n'apparaît qu'une fois le numéro SAP enregistré.
+- **Médiateur et assurance** : deux nouveaux champs dans `config/entreprise.json`, `mediateur` et `assurance`. Ils remplissent les CGV, la page Aide et la page Nos intervenantes. Tant qu'ils sont vides, les CGV gardent la mention « projet de texte ».
+- **Guide des applis** (`mobile/APPLIS_MOBILES.md`) : mis à jour pour des comptes au nom de PROPRIGO SASU, avec le numéro D-U-N-S.

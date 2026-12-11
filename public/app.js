@@ -3197,6 +3197,11 @@
 
   // ---------- pages d'information (textes à faire valider par un avocat) ----------
   const DRAFT_NOTE = '<p class="notice">Projet de texte, à faire relire par un avocat avant l\'ouverture. Les passages entre crochets sont à compléter.</p>';
+  // informations légales (config/entreprise.json) : la valeur, ou un repère entre crochets tant qu'elle manque
+  const LG = () => CONFIG.legal || {};
+  const lg = (k, label) => (LG()[k] ? esc(LG()[k]) : `[${label}]`);
+  const mediateurTxt = () => lg('mediateur', 'NOM ET SITE DU MÉDIATEUR');
+  const assuranceTxt = () => lg('assurance', "NOM DE L'ASSUREUR, NUMÉRO DE CONTRAT");
   const page = (title, body) => { $app.innerHTML = `<article class="card legal"><h1>${title}</h1>${body}</article>`; };
 
   views['aide'] = () => {
@@ -3218,7 +3223,7 @@
       ${faq.map(([q, a]) => `<details class="faq"><summary>${q}</summary><p>${a}</p></details>`).join('')}
       <h2>Faire une réclamation</h2>
       <ol><li>Ouvrez <a href="#/mes-reservations">Mes réservations</a>.</li><li>Sous le ménage concerné, cliquez sur « Signaler un problème » et décrivez la situation, avec une photo si possible.</li><li>Notre équipe vous répond dans la messagerie de la réservation, et par e-mail.</li></ol>
-      <p>Si la réponse ne vous satisfait pas, vous pouvez saisir gratuitement le médiateur de la consommation : [NOM ET SITE DU MÉDIATEUR].</p>
+      <p>Si la réponse ne vous satisfait pas, vous pouvez saisir gratuitement le médiateur de la consommation : ${mediateurTxt()}.</p>
       <h2>Nous contacter</h2><p>Le plus rapide : la messagerie de votre réservation. Sinon, par e-mail : <a href="mailto:contact@proprigo.fr">contact@proprigo.fr</a>.</p>`);
   };
   // aide de l'espace responsable : comment faire les tâches courantes
@@ -3286,22 +3291,22 @@
   views['intervenantes-verifiees'] = () => page('Nos intervenantes', `
     <p class="lead">Une intervenante ne reçoit aucune mission avant d'avoir passé toutes les étapes de sélection.</p>
     <ol class="check-list"><li><b>Vérification de l'identité</b> et de l'autorisation de travailler en France.</li><li><b>Vérification du statut</b> : contrat de travail Proprigo, ou numéro SIRET et attestation URSSAF pour une indépendante.</li><li><b>Entretien</b> avec notre équipe.</li><li><b>Vérification de l'expérience</b>.</li><li><b>Formation</b> aux standards de ménage Proprigo (salariées).</li><li><b>Première mission accompagnée</b>.</li><li><b>Suivi de la qualité</b> : chaque note inférieure à 4 sur 5 est traitée par l'équipe.</li></ol>
-    <h2>Assurance</h2><p>Les prestations sont couvertes par une assurance responsabilité civile professionnelle : [NOM DE L'ASSUREUR, NUMÉRO DE CONTRAT]. Une assurance ne couvre pas automatiquement tous les incidents ; les conditions sont détaillées dans les <a href="#/cgv">conditions générales</a>.</p>
+    <h2>Assurance</h2><p>Les prestations sont couvertes par une assurance responsabilité civile professionnelle : ${assuranceTxt()}. Une assurance ne couvre pas automatiquement tous les incidents ; les conditions sont détaillées dans les <a href="#/cgv">conditions générales</a>.</p>
     <h2>Remplacement garanti</h2><p>En cas d'absence de votre intervenante, nous cherchons automatiquement une remplaçante vérifiée et vous prévenons. Vous pouvez aussi choisir un autre créneau pour la garder.</p>`);
 
-  views['cgv'] = () => page('Conditions générales de vente', `${DRAFT_NOTE}
-    <h2>1. Objet</h2><p>Les présentes conditions encadrent les prestations de ménage réservées sur Proprigo par des particuliers et des professionnels (entreprises, syndics, agences immobilières, hôtes et conciergeries), exploité par [RAISON SOCIALE], [FORME JURIDIQUE] au capital de [MONTANT], immatriculée sous le numéro [SIREN], siège : [ADRESSE].</p>
+  views['cgv'] = () => page('Conditions générales de vente', `${LG().mediateur && LG().assurance ? '' : DRAFT_NOTE}
+    <h2>1. Objet</h2><p>Les présentes conditions encadrent les prestations de ménage réservées sur Proprigo par des particuliers et des professionnels (entreprises, syndics, agences immobilières, hôtes et conciergeries), exploité par ${lg('raisonSociale', 'RAISON SOCIALE')}, ${lg('formeJuridique', 'FORME JURIDIQUE')} au capital de ${lg('capital', 'MONTANT')}, ${LG().rcs ? `RCS ${esc(LG().rcs)}` : '[RCS]'}, siège : ${lg('adresse', 'ADRESSE')}.</p>
     <h2>2. Prestations</h2><p>Ménage à domicile à l'heure, grand nettoyage, ménage de logement de location courte durée au forfait (ménage et linge), petits travaux de jardinage à l'heure (tonte, taille de haies et d'arbustes, désherbage, ramassage des feuilles, avec le matériel du client ; hors élagage en hauteur et aménagement paysager). Les tâches prévues figurent dans la checklist de la réservation. Les prestations sont réalisées par des intervenantes salariées de Proprigo ou des intervenantes indépendantes sélectionnées.</p>
-    <h2>3. Prix</h2><p>Les prix sont indiqués en euros toutes taxes comprises avant la réservation. Suppléments : dimanche et jours fériés +${pct(PRICES().sunday)}, intervention urgente (arrivée dans les 3 heures) +${pct(PRICES().urgent)}, matériel et produits fournis +${String(PRICES().kit).replace('.', ',')} €. [Le crédit d'impôt de 50 % s'applique aux services à la personne selon les conditions légales, une fois la déclaration de l'entreprise effectuée.]</p>
+    <h2>3. Prix</h2><p>Les prix sont indiqués en euros toutes taxes comprises avant la réservation. Suppléments : dimanche et jours fériés +${pct(PRICES().sunday)}, intervention urgente (arrivée dans les 3 heures) +${pct(PRICES().urgent)}, matériel et produits fournis +${String(PRICES().kit).replace('.', ',')} €. ${CONFIG.sap && CONFIG.sap.declared ? `Les prestations de services à la personne réalisées au domicile d'un particulier ouvrent droit au crédit d'impôt prévu à l'article 199 sexdecies du code général des impôts, dans les conditions et plafonds légaux (déclaration n° ${esc(CONFIG.sap.numero)}). Une attestation fiscale annuelle est remise au client.` : ''}</p>
     <h2>4. Réservation et paiement</h2><p>Le client paie via Stripe avant l'intervention. Le créneau demandé reste soumis à l'attribution d'une intervenante par PROPRIGO. Le client est informé après attribution. Si aucune intervenante ne peut être trouvée, PROPRIGO annule la prestation et rembourse intégralement le paiement. Le client s'engage à donner une adresse exacte et l'accès au logement à l'heure prévue.</p>
     <h2>4 bis. Clients professionnels</h2><p>Pour un professionnel, la prestation fait l'objet d'un devis daté et numéroté, valable 30 jours, accepté en ligne (bon pour accord). Le paiement se fait par carte avant chaque passage, ou, si le devis le prévoit, en fin de mois : un relevé récapitule les factures des passages réalisés (une facture par passage). Il est réglé par prélèvement SEPA, selon le mandat signé par le client sur la page sécurisée de notre prestataire de paiement Stripe, ou par virement à 30 jours. Le client est informé du montant et de la date du prélèvement par le relevé envoyé par e-mail, au moins deux jours avant. Tout retard de paiement entraîne des pénalités au taux égal à trois fois le taux d'intérêt légal et une indemnité forfaitaire de 40 € pour frais de recouvrement (article L441-10 du Code de commerce). Un prélèvement rejeté peut être représenté une fois ; à défaut, Proprigo peut suspendre les passages à venir.</p>
     <h2>5. Modification et annulation</h2><p>La date, l'heure, la durée et l'adresse peuvent être modifiées jusqu'à 24 heures avant le début de la prestation, sous réserve de disponibilité ; le prix est recalculé. L'annulation est gratuite jusqu'à 24 heures avant ; ensuite, 50 % du prix reste dû. Si l'intervenante ne peut pas accéder au logement du fait du client, la prestation est due.</p>
-    <h2>6. Droit de rétractation</h2><p>Pour une réservation faite à distance par un consommateur, le droit de rétractation de 14 jours s'applique. Si le client demande que la prestation commence avant la fin de ce délai, il le reconnaît expressément et reste redevable du montant correspondant au service fourni. [Rédaction à valider.]</p>
+    <h2>6. Droit de rétractation</h2><p>Pour une réservation faite à distance par un consommateur, le droit de rétractation de 14 jours s'applique. Si le client demande que la prestation commence avant la fin de ce délai, il le reconnaît expressément et reste redevable du montant correspondant au service fourni.</p>
     <h2>7. Remplacement de l'intervenante</h2><p>En cas d'indisponibilité de l'intervenante prévue, Proprigo peut la remplacer par une autre intervenante vérifiée et en informe le client, qui peut choisir un autre créneau.</p>
     <h2>8. Qualité, garantie et réclamations</h2><p><b>Garantie « satisfait ou on revient »</b> : si une prestation terminée ne vous satisfait pas, signalez-le dans les 48 heures suivant sa fin, depuis la réservation (bouton « On revient »), en précisant les points concernés. Proprigo revient gratuitement reprendre ces points, à un créneau convenu avec vous. La garantie s'applique une fois par prestation et couvre les tâches prévues à la réservation. Toute autre réclamation se fait dans les mêmes 48 heures depuis « Signaler un problème » ; Proprigo propose alors une solution adaptée (nouveau passage, geste commercial).</p>
-    <h2>9. Responsabilité et assurance</h2><p>Proprigo est assuré en responsabilité civile professionnelle auprès de [ASSUREUR]. Le client signale les objets fragiles ou de valeur. [Limites et exclusions à préciser avec l'assureur, notamment pour les vols.]</p>
+    <h2>9. Responsabilité et assurance</h2><p>Proprigo est assuré en responsabilité civile professionnelle : ${assuranceTxt()}. Le client signale avant la prestation les objets fragiles ou de valeur.</p>
     <h2>10. Photos et données personnelles</h2><p>Voir la <a href="#/confidentialite">politique de confidentialité</a>.</p>
-    <h2>11. Médiation et droit applicable</h2><p>En cas de litige, le consommateur peut recourir gratuitement au médiateur : [NOM, ADRESSE, SITE]. Droit français.</p>`);
+    <h2>11. Médiation et droit applicable</h2><p>En cas de litige, le consommateur peut recourir gratuitement au médiateur de la consommation : ${mediateurTxt()}. Droit français.</p>`);
 
   // ---- devis professionnels : préparation (admin) et page envoyée au client ----
   const QFREQ = [['once', 'Une seule fois'], ['weekly', 'Chaque semaine'], ['twice', '2 fois par semaine'], ['biweekly', 'Toutes les 2 semaines'], ['monthly', 'Chaque mois']];
@@ -3521,18 +3526,20 @@
     <p><b>Propriété intellectuelle</b> : la marque ${v('nomCommercial', 'Proprigo')}, le logo et les contenus du site sont la propriété de ${v('raisonSociale', 'RAISON SOCIALE')}.</p>`);
   };
 
-  views['confidentialite'] = () => page('Politique de confidentialité', `${DRAFT_NOTE}
-    <p><b>Responsable du traitement</b> : [RAISON SOCIALE], [ADRESSE]. Contact pour vos données : [E-MAIL].</p>
+  views['confidentialite'] = () => page('Politique de confidentialité', `
+    <p><b>Responsable du traitement</b> : ${lg('raisonSociale', 'RAISON SOCIALE')}${LG().formeJuridique ? `, ${esc(LG().formeJuridique)}` : ''}, ${lg('adresse', 'ADRESSE')}${LG().rcs ? `, RCS ${esc(LG().rcs)}` : ''}. Contact pour vos données : <a href="mailto:${esc(LG().emailContact || 'contact@proprigo.fr')}">${esc(LG().emailContact || 'contact@proprigo.fr')}</a>.</p>
     <h2>Données collectées et pourquoi</h2>
-    <ul><li><b>Compte</b> : nom, e-mail, téléphone, mot de passe chiffré, pour gérer votre compte et vos réservations.</li>
+    <ul><li><b>Compte</b> : nom, e-mail, téléphone, mot de passe chiffré, pour gérer votre compte et vos réservations (exécution du contrat).</li>
     <li><b>Réservations</b> : adresse, date, consignes, checklist, pour réaliser le ménage. L'adresse et les consignes ne sont visibles que par l'intervenante qui a la mission.</li>
     <li><b>Messages</b> : échanges liés à une réservation. Les numéros de téléphone et e-mails écrits dans un message sont masqués.</li>
     <li><b>Photos avant / après</b> : seulement avec votre accord, visibles par vous et l'équipe, <b>supprimées automatiquement après 90 jours</b>.</li>
     <li><b>Intervenantes</b> : identité, statut, disponibilités, documents demandés étape par étape pendant le recrutement, pour la sélection et l'organisation des missions.</li>
-    <li><b>Paiement</b> : géré par [PRESTATAIRE DE PAIEMENT] ; Proprigo ne conserve pas vos numéros de carte.</li></ul>
-    <h2>Durées de conservation</h2><p>Compte : jusqu'à sa suppression, puis [3 ans] pour la prospection. Factures : 10 ans (obligation légale). Candidatures non retenues : [2 ans maximum]. Photos : 90 jours. [À valider.]</p>
-    <h2>Destinataires</h2><p>L'équipe Proprigo, l'intervenante de la mission, nos sous-traitants techniques (hébergement [NOM], e-mails [NOM], paiement [NOM]). Aucune revente de données.</p>
-    <h2>Vos droits</h2><p>Accès, rectification, effacement, opposition, limitation, portabilité : écrivez à [E-MAIL]. Vous pouvez aussi saisir la CNIL (cnil.fr).</p>
+    <li><b>Paiement</b> : géré par Stripe ; Proprigo ne voit ni ne conserve vos numéros de carte.</li>
+    <li><b>Notifications sur téléphone</b> : un identifiant technique de l'appareil, seulement si vous activez les notifications, pour vous prévenir de l'avancement d'un ménage.</li>
+    <li><b>Factures</b> : conservées pour respecter nos obligations comptables et fiscales.</li></ul>
+    <h2>Durées de conservation</h2><p>Compte : jusqu'à sa suppression. Prospection (offres Proprigo) : 3 ans après votre dernier contact avec nous. Factures et pièces comptables : 10 ans (obligation légale). Candidatures non retenues : 2 ans maximum. Photos : 90 jours.</p>
+    <h2>Destinataires</h2><p>L'équipe Proprigo, l'intervenante de la mission, et nos sous-traitants techniques : Render (hébergement), Resend (envoi des e-mails), Stripe (paiement), Google Firebase et Apple (notifications sur téléphone). Ces prestataires n'utilisent vos données que pour le service rendu à Proprigo. Certains sont situés hors de l'Union européenne, notamment aux États-Unis ; ces transferts sont encadrés par les garanties prévues par le RGPD (clauses contractuelles types de la Commission européenne ou cadre de protection des données UE–États-Unis). Aucune revente de données.</p>
+    <h2>Vos droits</h2><p>Accès, rectification, effacement, opposition, limitation, portabilité : écrivez à <a href="mailto:${esc(LG().emailContact || 'contact@proprigo.fr')}">${esc(LG().emailContact || 'contact@proprigo.fr')}</a>. Vous pouvez supprimer votre compte vous-même depuis « Mon compte », ou depuis la page <a href="/suppression-compte">suppression du compte</a>. Vous pouvez aussi saisir la CNIL (cnil.fr).</p>
     <h2>Cookies</h2><p>Proprigo n'utilise qu'un cookie de session, nécessaire à la connexion. Aucun cookie publicitaire.</p>`);
 
   // ---------- routeur ----------

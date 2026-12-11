@@ -13,6 +13,8 @@
   "telephone": "",
   "emailFacturation": "contact@proprigo.fr",
   "hebergeur": "Render Services, Inc., 525 Brannan Street, Suite 300, San Francisco, CA 94107, États-Unis (render.com)",
+  "mediateur": "Nom du médiateur, adresse postale, site internet (celui de votre adhésion)",
+  "assurance": "Nom de l'assureur, contrat n° 000000",
   "regimeTVA": "franchise",
   "iban": "",
   "bic": ""

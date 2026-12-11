@@ -17,8 +17,11 @@ Un seul projet (Capacitor) produit les deux applis. Elles ouvrent **https://prop
 | Au nom d'une société | numéro D-U-N-S (gratuit) | numéro D-U-N-S (gratuit), site et e-mail @proprigo.fr |
 | À votre nom (particulier) | test fermé obligatoire : 12 testeurs pendant 14 jours | pas de test imposé |
 
-**Votre cas (auto-entrepreneur)** : ouvrez les deux comptes **à votre nom** (« Individual » chez Apple, compte « Personnel » chez Google). Pas besoin de D-U-N-S. Votre nom s'affiche comme vendeur. Chez Google, prévoyez vos 12 testeurs (famille, amis, intervenantes) dès le début.
-Si vous passez en société plus tard : Apple permet de convertir un compte individuel en compte société (demande au support Apple, avec le D-U-N-S de la société), et Google permet de transférer l'appli vers le compte de la société, sans perdre les utilisateurs ni les avis.
+**Votre cas (PROPRIGO SASU)** : ouvrez les deux comptes **au nom de la société**. Le vendeur affiché est « PROPRIGO », pas votre nom, et Google n'impose pas le test à 12 testeurs.
+1. Demandez le **numéro D-U-N-S** (gratuit) avec l'outil d'Apple : developer.apple.com/enroll/duns-lookup. Indiquez exactement : PROPRIGO, 33 avenue Philippe-Auguste, 75011 Paris, SIREN 133 870 816. La société doit d'abord apparaître sur annuaire-entreprises.data.gouv.fr. Comptez de quelques jours à 2 semaines.
+2. Le même numéro D-U-N-S sert pour Google Play.
+3. Pour Apple, il faut aussi le site **proprigo.fr** en ligne, une adresse e-mail **@proprigo.fr** et un numéro de téléphone joignable (Apple appelle parfois pour vérifier).
+4. En attendant le D-U-N-S, préparez tout le reste : outils sur le Mac, projets Android et iPhone, Firebase, essais sur vos téléphones.
 
 Sur le Mac, installez :
 1. **Xcode** (App Store du Mac), puis ouvrez-le une fois pour accepter la licence.
@@ -27,7 +30,7 @@ Sur le Mac, installez :
 4. **CocoaPods** n'est pas nécessaire avec Capacitor 8.
 
 **À faire AVANT d'envoyer aux stores** (sinon refus) :
-- Compléter la **politique de confidentialité** et les **mentions légales** : il ne doit rester aucun texte entre crochets [ ] ni la mention « projet de texte ».
+- Compléter `config/entreprise.json` : la politique de confidentialité et les mentions légales se remplissent toutes seules. Pour les CGV, ajoutez aussi `mediateur` (après l'adhésion à un médiateur de la consommation) et `assurance` (après la souscription de la RC Pro). Il ne doit rester aucun texte entre crochets [ ] ni la mention « projet de texte ».
 - Créer **deux comptes de démonstration** pour les testeurs d'Apple et de Google : un client et une intervenante validée, avec de vrais mots de passe.
 - Retirer `ALLOW_DEMO_WORKERS` de Render.
 
