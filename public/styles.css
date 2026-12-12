@@ -1153,3 +1153,23 @@ article.card.flash { animation: bkFlash 1.4s ease-out; }
 .late-box { border-left: 3px solid #e0a100; padding-left: 10px; }
 .todo li .move-box { flex-basis: 100%; }
 .todo li { flex-wrap: wrap; }
+
+/* v1.20.0 : réservation inspirée des meilleures applis */
+.dur-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.dur-grid button { min-height: 52px; font-size: 16px; }
+.dur-hint { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--soft); color: var(--ink); }
+.dur-hint:empty { display: none; }
+.addr-ac { position: relative; }
+.addr-list { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px; list-style: none; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(15, 26, 61, .12); }
+.addr-list li { padding: 10px 12px; border-radius: 8px; cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.addr-list li span { color: var(--muted); }
+.addr-list li[aria-selected=true], .addr-list li:hover { background: var(--soft); }
+.ok-text { color: var(--success); }
+.err-text { color: var(--warning); }
+.pricebar { position: sticky; bottom: 0; z-index: 10; margin: 4px -4px -4px; padding: 12px 14px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 -6px 18px rgba(15, 26, 61, .08); }
+.pricebar s { color: var(--muted); font-weight: 400; }
+.pricebar small { color: var(--muted); }
+.pb-credit { color: var(--blue-text); }
+@media (max-width: 760px) {
+  body.has-tabbar .pricebar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}

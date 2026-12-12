@@ -4273,7 +4273,7 @@ ${(() => { const S = sapShare(month); return S.totalHT ? `<h2>Part hors services
       const longCache = ext === '.woff' || ext === '.woff2' || url.pathname.startsWith('/fonts/');
       const headers = {
         'Content-Type': TYPES[ext] || 'application/octet-stream',
-        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://data.geopf.fr; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         ...(production ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
         'Cache-Control': longCache ? 'public, max-age=31536000, immutable' : ['.png', '.svg', '.ico'].includes(ext) ? 'public, max-age=604800' : 'no-cache',
         ETag: etag, Vary: 'Accept-Encoding',

@@ -355,3 +355,16 @@ Corrigé :
 - **CGV** : raison sociale, capital, RCS et siège sont remplis automatiquement. La mention du crédit d'impôt n'apparaît qu'une fois le numéro SAP enregistré.
 - **Médiateur et assurance** : deux nouveaux champs dans `config/entreprise.json`, `mediateur` et `assurance`. Ils remplissent les CGV, la page Aide et la page Nos intervenantes. Tant qu'ils sont vides, les CGV gardent la mention « projet de texte ».
 - **Guide des applis** (`mobile/APPLIS_MOBILES.md`) : mis à jour pour des comptes au nom de PROPRIGO SASU, avec le numéro D-U-N-S.
+
+## v1.20.0 : réservation plus simple (inspirée des meilleures applis du marché)
+
+- **Adresse vérifiée.** Pendant la saisie, l'appli propose les adresses qui existent, tirées de la Base Adresse Nationale (service gratuit de l'IGN, data.geopf.fr). Le client choisit dans la liste, et le code postal se remplit tout seul.
+  - Une adresse qui n'existe pas est refusée (« Adresse introuvable »), de même qu'une adresse hors des départements ouverts.
+  - Si le client choisit une rue sans numéro, l'appli lui demande d'ajouter le numéro.
+  - Un nouveau champ **Complément** (étage, bâtiment, code d'accès) est ajouté à la suite de l'adresse.
+  - Les adresses déjà connues (logement enregistré, « réserver le même ménage ») sont acceptées directement.
+  - Si le service de l'IGN ne répond pas, l'adresse saisie est acceptée comme avant, pour ne jamais bloquer une réservation.
+  - La politique de sécurité du site (CSP) autorise maintenant `https://data.geopf.fr`.
+- **Durée en pastilles** (2 h à 8 h, demi-heures comprises, avec 4h30 en plus). Sous la durée choisie, un repère de surface s'affiche, par exemple « Recommandé pour environ 55 à 65 m² ». Il est adapté au grand nettoyage, aux bureaux et au jardinage.
+- **Barre de prix en bas de l'écran** aux étapes « Votre ménage » et « Où et quand ». Elle affiche le prix de l'heure, la durée et le total estimé, mis à jour à chaque choix. La remise d'abonnement apparaît avec l'ancien prix barré.
+  - La ligne **« après crédit d'impôt »** n'apparaît qu'une fois le numéro SAP enregistré : il est interdit d'annoncer le crédit d'impôt avant la déclaration.

@@ -237,6 +237,15 @@
     : `<span class="av ${cls}" aria-hidden="true">${esc(String(name || '?').slice(0, 1))}</span>`;
   const addDaysFront = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
   const tomorrowParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(Date.now() + 864e5));
+  // repère affiché sous la durée choisie (surface indicative, sans les vitres)
+  const durHint = (svc, h) => {
+    if (svc === 'bureau') return `Repère : environ ${Math.round(h * 80)} m² de bureaux, avec les sanitaires et le coin café.`;
+    if (svc === 'jardin') return h <= 2 ? 'Repère : un petit jardin, tonte et désherbage.' : h <= 4 ? 'Repère : jardin moyen, avec la taille des haies.' : 'Repère : grand jardin ou plusieurs travaux.';
+    const m2 = { 2: [20, 30], 2.5: [30, 40], 3: [40, 55], 3.5: [55, 65], 4: [65, 80], 4.5: [80, 90], 5: [90, 105], 6: [105, 130], 7: [130, 150], 8: [150, 180] }[h];
+    if (!m2) return '';
+    const k = svc === 'grand' ? 0.6 : 1; // grand nettoyage : plus de temps par m²
+    return `Recommandé pour environ ${Math.round(m2[0] * k / 5) * 5} à ${Math.round(m2[1] * k / 5) * 5} m²${svc === 'grand' ? ' en grand nettoyage' : ''}. Comptez du temps en plus pour les vitres.`;
+  };
   const DRAFT0 = () => ({ step: 1, service: 'menage', size: 'T2', hours: 3, kit: false, extras: [], lease: null, cp: '', address: '', date: tomorrowParis(), time: null, urgent: false, repeat: '0', occurrences: 8, photoConsent: false, tasks: null, tasksService: null, home_id: null, cgv: false, payment_mode: 'all' });
   let draft = DRAFT0();
   const FREE_CANCEL = "Annulation gratuite jusqu'à 24 h avant le ménage. Ensuite, 50 % du prix est retenu.";
@@ -647,6 +656,75 @@
   const STEP_ICONS = ['🧹', '📅', '📋', '💳'];
   const stepper = (n) => `<ol class="stepper" aria-label="Étape ${n} sur 4">${STEP_NAMES.map((t, i) => `<li class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}" ${i + 1 === n ? 'aria-current="step"' : ''}><span>${i + 1}</span><i class="t-ico" aria-hidden="true">${STEP_ICONS[i]}</i>${t}</li>`).join('')}</ol>`;
 
+  // ---- adresse : propositions de la Base Adresse Nationale (IGN, gratuit, sans clé) ----
+  let addrApiDown = false;
+  const ADDR_API = 'https://data.geopf.fr/geocodage/search';
+  function setupAddress(save, onCpChange) {
+    const input = document.getElementById('address'); const list = document.getElementById('addrList');
+    const state = document.getElementById('addrState'); const cpIn = document.getElementById('cp');
+    if (!input || !list) return;
+    let timer = null; let items = []; let active = -1; let seq = 0;
+    const open = (on) => { list.hidden = !on; input.setAttribute('aria-expanded', String(on)); };
+    const setState = (txt, cls) => { state.textContent = txt; state.className = `small ${cls || ''}`; };
+    const depts = () => (CONFIG.openDepts || []).map(String);
+    const inZone = (pc) => !depts().length || depts().some((d) => pc.startsWith(d));
+    const paint = () => {
+      list.innerHTML = items.map((f, i) => `<li role="option" id="ad${i}" data-i="${i}" aria-selected="${i === active}"><b>${esc(f.properties.name)}</b> <span>${esc(f.properties.postcode)} ${esc(f.properties.city)}</span></li>`).join('');
+      input.setAttribute('aria-activedescendant', active >= 0 ? `ad${active}` : '');
+      list.querySelectorAll('li').forEach((li) => li.onmousedown = (e) => { e.preventDefault(); pick(items[Number(li.dataset.i)]); });
+    };
+    const pick = (f) => {
+      const p = f.properties; open(false);
+      const oldCp = draft.cp;
+      input.value = p.name; cpIn.value = p.postcode;
+      draft.city = p.city;
+      if (p.type === 'street' || !p.housenumber) {
+        draft.addrOk = false; draft.addrNeedsNumber = true;
+        setState('Ajoutez le numéro devant le nom de la rue.', 'err-text');
+        input.value = `${p.name}`; input.focus(); input.setSelectionRange(0, 0);
+        save(); return;
+      }
+      draft.addrOk = true; draft.addrNeedsNumber = false;
+      setState(`✓ Adresse vérifiée : ${p.label}`, 'ok-text');
+      save();
+      if (draft.cp !== oldCp) { draft.time = null; onCpChange(); }
+    };
+    const search = async (q) => {
+      const my = ++seq;
+      try {
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 4000);
+        const r = await fetch(`${ADDR_API}?q=${encodeURIComponent(q)}&limit=8&autocomplete=1&index=address`, { signal: ctrl.signal });
+        clearTimeout(t);
+        if (!r.ok) throw new Error(String(r.status));
+        const data = await r.json(); if (my !== seq) return;
+        addrApiDown = false;
+        const all = (data.features || []).filter((f) => ['housenumber', 'street'].includes(f.properties.type));
+        items = all.filter((f) => inZone(f.properties.postcode)).slice(0, 6); active = -1;
+        if (items.length) { paint(); open(true); setState('', ''); }
+        else { open(false); setState(all.length ? 'Cette adresse est hors de notre zone (Paris et Île-de-France).' : 'Adresse introuvable. Vérifiez le numéro et le nom de la rue.', 'err-text'); }
+      } catch {
+        if (my !== seq) return;
+        addrApiDown = true; open(false); setState('', ''); // service indisponible : on accepte l'adresse saisie
+      }
+    };
+    input.addEventListener('input', () => {
+      draft.addrOk = false; draft.addrNeedsNumber = false; setState('', '');
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 4) { open(false); return; }
+      timer = setTimeout(() => search(q), 250);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (list.hidden || !items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; paint(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; paint(); }
+      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); pick(items[active]); }
+      else if (e.key === 'Escape') open(false);
+    });
+    input.addEventListener('blur', () => setTimeout(() => open(false), 150));
+    cpIn.addEventListener('input', () => { if (draft.addrOk && cpIn.value.trim() !== draft.cp) { draft.addrOk = false; setState('Le code postal ne correspond plus à l\'adresse choisie : choisissez-la de nouveau.', 'err-text'); } });
+  }
+
   views['reserver'] = async (params) => {
     if (!me) { sessionStorage.setItem('after', `#/reserver${params && params.get('again') ? `?again=${params.get('again')}` : ''}`); return go('#/inscription'); }
     if (me.role !== 'client') return go('#/');
@@ -654,7 +732,7 @@
     const useHome = (h) => {
       draft.home_id = h ? h.id : null;
       if (!h) return;
-      Object.assign(draft, { service: h.service, size: h.size || draft.size, hours: h.hours || draft.hours, cp: h.cp, address: h.address, photoConsent: !!h.photo_consent, time: null });
+      Object.assign(draft, { service: h.service, size: h.size || draft.size, hours: h.hours || draft.hours, cp: h.cp, address: h.address, street: h.address, addr2: '', addrOk: true, photoConsent: !!h.photo_consent, time: null });
       draft.tasks = h.checklist.map((t) => t.task);
       draft.tasksService = h.service;
     };
@@ -664,7 +742,7 @@
     const again = params && past.find((b) => String(b.id) === params.get('again'));
     if (again) {
       draft = DRAFT0();
-      Object.assign(draft, { service: again.service, size: again.size || draft.size, hours: again.hours, cp: again.cp, address: again.address, kit: Boolean(again.kit), home_id: again.home_id || null, date: tomorrowParis(), time: null });
+      Object.assign(draft, { service: again.service, size: again.size || draft.size, hours: again.hours, cp: again.cp, address: again.address, street: again.address, addr2: '', addrOk: true, kit: Boolean(again.kit), home_id: again.home_id || null, date: tomorrowParis(), time: null });
       if (again.checklist.length) { draft.tasks = again.checklist.map((t) => t.task); draft.tasksService = again.service; }
       history.replaceState(null, '', '#/reserver');
     }
@@ -676,7 +754,23 @@
       return draft.tasks;
     };
     const quote = () => api('POST', '/api/quote', { service: draft.service, size: draft.size, hours: draft.hours, cp: draft.cp, date: draft.date, time: draft.time, urgent: !!draft.urgent, kit: !!draft.kit, extras: OPTIONABLE.includes(draft.service) ? extrasFor(draft.service, draft.extras) : [], repeat: draft.repeat });
-    const shell = (inner, n) => { $app.innerHTML = `<section class="card wizard">${stepper(n)}${inner}</section>`; window.scrollTo(0, 0); };
+    const shell = (inner, n) => { $app.innerHTML = `<section class="card wizard">${stepper(n)}${inner}${n === 1 && draft.step === 1.5 || n === 2 ? '<div class="pricebar" id="priceBar" aria-live="polite"></div>' : ''}</section>`; window.scrollTo(0, 0); paintBar(); };
+    // prix estimé, mis à jour à chaque choix (le prix exact, avec dimanche ou urgence, est donné au récapitulatif)
+    const paintBar = () => {
+      const el = document.getElementById('priceBar'); if (!el) return;
+      const P = PRICES(); const svc = draft.service;
+      const sub = draft.repeat && draft.repeat !== '0' ? P.subscription : 0;
+      const kit = draft.kit && !['airbnb', 'jardin'].includes(svc) ? P.kit : 0;
+      const eur = (n) => `${(Math.round(n * 100) / 100).toLocaleString('fr-FR', { minimumFractionDigits: Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2, maximumFractionDigits: 2 })} €`;
+      let main; let total;
+      if (svc === 'airbnb') { total = (P.airbnb[draft.size] || 0) * (1 - sub) + kit; main = `<b>${eur(total)}</b> le ménage`; }
+      else {
+        const rate = (P[svc] || 0) * (1 - sub); const h = draftHours(draft); total = rate * h + kit;
+        main = `${sub ? `<s>${eur(P[svc])}/h</s> ` : ''}<b>${eur(rate)}/h</b> · ${String(h).replace('.', ',')} h ≈ <b>${eur(total)}</b>`;
+      }
+      const cred = sapOn() && ((CONFIG.sap && CONFIG.sap.services) || []).includes(svc);
+      el.innerHTML = `<span>${main}${cred ? `<br><span class="pb-credit"><b>${eur(total / 2)}</b> après crédit d'impôt</span>` : ''}</span><small>Prix estimé, confirmé au récapitulatif</small>`;
+    };
 
     // Étape 1 : la prestation
     const step1 = () => {
@@ -700,8 +794,8 @@
         <div class="svc-chosen"><span class="svc-art">${ART.services[draft.service]}</span><span><b>${SERVICE[draft.service]}</b><small>${SERVICE_HINT[draft.service]}</small></span><button type="button" class="btn ghost small" id="change">Changer</button></div>
         ${draft.service === 'airbnb'
           ? `<fieldset class="box"><legend>Taille du logement</legend><div class="chips">${Object.keys(SIZE).map((k) => `<button type="button" data-size="${k}" aria-pressed="${draft.size === k}">${SIZE[k]}</button>`).join('')}</div></fieldset>`
-          : `<label>Durée<select id="hours">${[2, 2.5, 3, 3.5, 4, 5, 6, 7, 8].map((h) => `<option value="${h}" ${Number(draft.hours) === h ? 'selected' : ''}>${String(h).replace('.', ',')} h</option>`).join('')}</select></label>
-             <p class="small muted" style="margin:0">${draft.service === 'bureau' ? 'Repère : environ 1 h pour 80 m² de bureaux (6 à 8 postes), plus les sanitaires et le coin café.' : draft.service === 'jardin' ? 'Repère : 2 h pour un petit jardin (tonte et désherbage), 3 à 4 h avec la taille des haies.' : 'Repère : 2 h pour un studio, 3 h pour un 2 pièces, 4 h pour un 3 pièces.'}</p>
+          : `<fieldset class="box"><legend>Durée</legend><div class="chips dur-grid" role="group" aria-label="Durée">${[2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8].map((h) => `<button type="button" data-hours="${h}" aria-pressed="${Number(draft.hours) === h}">${String(h).replace('.5', 'h30').replace(/^(\d+)$/, '$1h')}</button>`).join('')}</div>
+             <p class="small dur-hint" id="durHint"></p></fieldset>
              ${draft.service === 'jardin' ? '<p class="small included-note">🌿 L\'intervenant utilise votre matériel : tondeuse, taille-haie, râteau et sacs à déchets verts. Petits travaux seulement (pas d\'élagage en hauteur ni d\'aménagement).</p>' : `<label class="check"><input type="checkbox" id="kit" ${draft.kit ? 'checked' : ''}> Je n'ai pas de matériel : on apporte aspirateur et produits (+${String(PRICES().kit).replace('.', ',')} €)</label>`}
              ${draft.service === 'grand' ? `<fieldset class="box"><legend>Fin de bail ?</legend>
                <p class="small muted" style="margin:0 0 8px">Choisissez la taille : la durée et la checklist de l'état des lieux sont réglées pour vous.</p>
@@ -725,17 +819,22 @@
       $app.querySelectorAll('[data-size]').forEach((b) => b.onclick = () => { draft.size = b.dataset.size; draft.time = null; step1b(); });
       const paintTotal = () => { const el = document.getElementById('totalHours'); if (!el) return; const ex = extrasFor(draft.service, draft.extras); const h = draftHours(draft); el.innerHTML = ex.length ? `Durée totale : <b>${String(h).replace('.', ',')} h</b> (${String(draft.hours).replace('.', ',')} h + ${String(h - Number(draft.hours)).replace('.', ',')} h d'options)` : ''; };
       paintTotal();
-      $app.querySelectorAll('[data-extra]').forEach((c) => c.onchange = () => { draft.extras = c.checked ? [...new Set([...draft.extras, c.dataset.extra])] : draft.extras.filter((x) => x !== c.dataset.extra); draft.time = null; paintTotal(); });
+      $app.querySelectorAll('[data-extra]').forEach((c) => c.onchange = () => { draft.extras = c.checked ? [...new Set([...draft.extras, c.dataset.extra])] : draft.extras.filter((x) => x !== c.dataset.extra); draft.time = null; paintTotal(); paintBar(); });
       $app.querySelectorAll('[data-lease]').forEach((b) => b.onclick = () => {
         const l = LEASE[b.dataset.lease];
         draft.lease = b.dataset.lease; draft.hours = l.hours; draft.time = null;
         draft.tasks = [...LEASE_TASKS]; draft.tasksService = 'grand';
         step1b(); toast(`Fin de bail ${l.label} : ${String(l.hours).replace('.', ',')} h et checklist de l'état des lieux.`);
       });
-      const hr = document.getElementById('hours');
-      if (hr) hr.onchange = () => { draft.hours = Number(hr.value); draft.time = null; paintTotal(); };
+      const paintDur = () => { const el = document.getElementById('durHint'); if (el) el.textContent = durHint(draft.service, Number(draft.hours)); };
+      paintDur();
+      $app.querySelectorAll('[data-hours]').forEach((b) => b.onclick = () => {
+        draft.hours = Number(b.dataset.hours); draft.time = null; draft.lease = null;
+        $app.querySelectorAll('[data-hours]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        paintDur(); paintTotal(); paintBar();
+      });
       const kit = document.getElementById('kit');
-      if (kit) kit.onchange = () => { draft.kit = kit.checked; };
+      if (kit) kit.onchange = () => { draft.kit = kit.checked; paintBar(); };
       document.getElementById('consent').onchange = (e) => { draft.photoConsent = e.target.checked; };
       $app.querySelectorAll('[data-task]').forEach((c) => c.onchange = () => { if (!c.checked) { draft.tasks.splice(Number(c.dataset.task), 1); step1b(); $app.querySelector('details').open = true; } });
       document.getElementById('addTask').onclick = () => { const v = document.getElementById('newTask').value.trim(); if (v.length >= 3) { draft.tasks.push(v); step1b(); $app.querySelector('details').open = true; } };
@@ -747,8 +846,13 @@
       shell(`
         <h1>Où et quand ?</h1>
         <fieldset class="box"><legend>📍 Adresse du ménage</legend>
+          <div class="addr-ac">
+            <label>Adresse<input type="text" id="address" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addrList" value="${esc(draft.street != null ? draft.street : draft.address)}" placeholder="Tapez le numéro et la rue, ex. 12 rue de Paradis" required></label>
+            <ul id="addrList" class="addr-list" role="listbox" hidden></ul>
+          </div>
+          <p class="small" id="addrState" aria-live="polite">${draft.addrOk ? '✓ Adresse vérifiée' : ''}</p>
           <div class="addr-grid">
-            <label>Adresse<input type="text" id="address" autocomplete="street-address" value="${esc(draft.address)}" placeholder="Ex. 12 rue de Paradis, 3e étage" required></label>
+            <label>Complément (facultatif)<input type="text" id="addr2" maxlength="80" value="${esc(draft.addr2 || '')}" placeholder="Étage, bâtiment, code d'accès"></label>
             <label>Code postal<input type="text" id="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" placeholder="75011" required></label>
           </div>
         </fieldset>
@@ -765,7 +869,13 @@
         </fieldset>
         <p class="err" id="err2"></p>
         <div class="nav2"><button class="btn ghost" id="back">Retour</button><button class="btn primary" id="next">Continuer</button></div>`, 2);
-      const save = () => { draft.cp = document.getElementById('cp').value.trim(); draft.address = document.getElementById('address').value.trim(); };
+      const save = () => {
+        draft.cp = document.getElementById('cp').value.trim();
+        draft.street = document.getElementById('address').value.trim();
+        draft.addr2 = document.getElementById('addr2').value.trim();
+        draft.address = draft.addr2 ? `${draft.street}, ${draft.addr2}` : draft.street;
+      };
+      setupAddress(save, () => setTimeout(step2, 0));
       document.getElementById('back').onclick = () => { save(); draft.step = 1.5; render(); };
       document.getElementById('cp').onchange = () => { save(); draft.time = null; setTimeout(step2, 0); };
       // calendrier de la semaine, comme dans l'espace intervenant : flèches pour changer de semaine, jours passés grisés
@@ -850,7 +960,8 @@
       document.getElementById('next').onclick = async () => {
         save();
         const err = document.getElementById('err2');
-        if (draft.address.length < 8 || (draft.address.match(/\p{L}{2,}/gu) || []).length < 2) { err.textContent = "Indiquez l'adresse complète (numéro et nom de la rue)."; return; }
+        if (!draft.addrOk && !addrApiDown) { err.textContent = draft.addrNeedsNumber ? 'Ajoutez le numéro de la rue, puis choisissez l\'adresse dans la liste.' : 'Choisissez votre adresse dans la liste proposée : elle doit exister pour que l\'intervenante vous trouve.'; document.getElementById('address').focus(); return; }
+        if (draft.street.length < 8 || (draft.street.match(/\p{L}{2,}/gu) || []).length < 2) { err.textContent = "Indiquez l'adresse complète (numéro et nom de la rue)."; return; }
         if (!draft.time) { err.textContent = 'Choisissez une heure d\'arrivée.'; return; }
         const q = await quote();
         if (!q.ok) { err.textContent = q.errors.join(' '); return; }
