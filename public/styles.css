@@ -1173,3 +1173,5 @@ article.card.flash { animation: bkFlash 1.4s ease-out; }
 @media (max-width: 760px) {
   body.has-tabbar .pricebar { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
+.choose .btn.big, #start2 .btn.big { width: 100%; min-height: 56px; font-size: 18px; }
+#start2 { max-width: 420px; margin-inline: auto; }

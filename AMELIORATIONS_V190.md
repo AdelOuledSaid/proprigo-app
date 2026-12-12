@@ -368,3 +368,9 @@ Corrigé :
 - **Durée en pastilles** (2 h à 8 h, demi-heures comprises, avec 4h30 en plus). Sous la durée choisie, un repère de surface s'affiche, par exemple « Recommandé pour environ 55 à 65 m² ». Il est adapté au grand nettoyage, aux bureaux et au jardinage.
 - **Barre de prix en bas de l'écran** aux étapes « Votre ménage » et « Où et quand ». Elle affiche le prix de l'heure, la durée et le total estimé, mis à jour à chaque choix. La remise d'abonnement apparaît avec l'ancien prix barré.
   - La ligne **« après crédit d'impôt »** n'apparaît qu'une fois le numéro SAP enregistré : il est interdit d'annoncer le crédit d'impôt avant la déclaration.
+
+## v1.20.1 : plus de code postal sur l'accueil
+
+- Sur la page d'accueil, il n'y a plus de case « Code postal » : le client choisit son service et appuie sur **Réserver**. Le bas de la page affiche simplement un bouton **Réserver mon ménage**.
+- Le client arrive directement aux détails du service choisi (durée, options). La zone est vérifiée à l'étape « Où et quand ? », avec l'adresse proposée par la Base Adresse Nationale : une adresse hors zone est refusée à ce moment-là.
+- Le lien « Être prévenu de l'ouverture » (code postal hors zone) n'apparaît plus sur l'accueil.

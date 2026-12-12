@@ -291,10 +291,7 @@
           <form class="card stack choose" id="start">
             <div class="svc svc4">${['menage', 'airbnb', 'grand', 'bureau', 'jardin'].map((k) => `<button type="button" data-pick="${k}" aria-pressed="${draft.service === k}"><span class="svc-art">${ART.services[k]}</span><b>${k === 'menage' ? 'À domicile' : SERVICE[k]}</b><span>${{ menage: `${eu(P.menage)} € / h`, airbnb: `dès ${eu(P.airbnb.studio)} €`, grand: `${eu(P.grand)} € / h`, bureau: CONFIG.franchiseTVA ? `${eu(P.bureau)} € / h` : `${eu(P.bureauHT)} € HT / h`, jardin: P.jardin ? `${eu(P.jardin)} € / h` : 'Sur devis' }[k]}</span></button>`).join('')}</div>
             <nav class="pro-links" aria-label="Pour les professionnels"><span>Vous êtes un professionnel ?</span><a href="#/pro">🏢 Entreprises</a><a href="#/syndics">🏛️ Syndics</a><a href="#/agences">🔑 Agences immobilières</a></nav>
-            <div class="cp-row">
-              <label>Code postal du logement<input type="text" name="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" value="${esc(draft.cp)}" placeholder="Ex. 75011" required></label>
-              <button class="btn primary">Voir les créneaux</button>
-            </div>
+            <button class="btn primary big">Réserver</button>
             <p class="msg" id="zone"></p>
           </form>
         </div>
@@ -416,10 +413,7 @@
 
       <section class="final">
         <h2>On s'occupe de votre ménage ?</h2>
-        <form id="start2" class="cp-row">
-          <label>Code postal<input type="text" name="cp" inputmode="numeric" maxlength="5" autocomplete="postal-code" placeholder="Ex. 75011" required></label>
-          <button class="btn primary">Voir les créneaux</button>
-        </form>
+        <form id="start2"><button class="btn primary big">Réserver mon ménage</button></form>
         <p class="small">Vous faites le ménage ? <a href="#/recrutement">Travaillez avec Proprigo</a></p>
       </section>`;
     // Avis réels des clients (publiés avec leur accord). Affichés seulement à partir de 3 notes.
@@ -471,40 +465,22 @@
       draft.service = b.dataset.book;
       $app.querySelectorAll('[data-pick]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.pick === draft.service));
       document.getElementById('start').scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setTimeout(() => document.querySelector('#start [name=cp]').focus({ preventScroll: true }), 400);
+      setTimeout(() => document.querySelector('#start button.primary').focus({ preventScroll: true }), 400);
     });
     document.getElementById('hostCta').onclick = () => { draft.service = 'airbnb'; sessionStorage.setItem('after', '#/logements'); };
     document.getElementById('start2').onsubmit = (e) => {
       e.preventDefault();
-      const f = document.getElementById('start');
-      f.cp.value = e.target.cp.value;
-      f.requestSubmit();
-      f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('start').requestSubmit();
     };
     $app.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => {
       draft.service = b.dataset.pick;
       $app.querySelectorAll('[data-pick]').forEach((x) => x.setAttribute('aria-pressed', x === b));
     });
     const form = document.getElementById('start');
-    form.onsubmit = async (e) => {
+    // l'adresse (et donc la zone) est demandée à l'étape « Où et quand ? », avec la vérification d'adresse
+    form.onsubmit = (e) => {
       e.preventDefault();
-      draft.cp = form.cp.value.trim();
-      const q = await api('POST', '/api/quote', { service: draft.service, size: draft.size, hours: draft.hours, cp: draft.cp, date: draft.date });
-      const z = document.getElementById('zone');
-      if (!q.zone) { z.className = 'msg warn'; z.textContent = 'Entrez un code postal à 5 chiffres.'; return; }
-      if (!q.open) {
-        z.className = 'msg warn';
-        z.innerHTML = `Proprigo n'est pas encore ouvert au ${esc(draft.cp)}. <a href="#/" id="wlLink">Être prévenu de l'ouverture</a>`;
-        document.getElementById('wlLink').onclick = (ev) => {
-          ev.preventDefault();
-          z.innerHTML = '<span class="row" style="flex-wrap:nowrap"><input type="email" id="wlMail" placeholder="Votre e-mail" aria-label="Votre e-mail" style="margin:0"><button type="button" class="btn blue" id="wlGo">OK</button></span>';
-          document.getElementById('wlGo').onclick = async () => {
-            try { await api('POST', '/api/waitlist', { email: document.getElementById('wlMail').value, cp: draft.cp }); z.className = 'msg ok'; z.textContent = "C'est noté : nous vous prévenons dès l'ouverture."; } catch (err) { toast(err.message); }
-          };
-        };
-        return;
-      }
-      draft.step = 1;
+      draft.step = 1.5; // le service est déjà choisi ici : on passe directement aux détails
       go('#/reserver');
     };
   };
